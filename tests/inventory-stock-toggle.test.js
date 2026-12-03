@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8');
@@ -10,6 +11,10 @@ const migration = fs.readFileSync(path.join(root, 'supabase', 'inventory-stock-t
 const rentalMigration = fs.readFileSync(path.join(root, 'supabase', 'demo-keys-migration.sql'), 'utf8');
 const rentalAvailabilityMigration = fs.readFileSync(
   path.join(root, 'supabase', 'migrations', '20261203142800_rental_stock_flag_availability.sql'),
+  'utf8'
+);
+const rentalCountMigration = fs.readFileSync(
+  path.join(root, 'supabase', 'migrations', '20261203150000_rental_stock_count_display.sql'),
   'utf8'
 );
 const scratchRoot = path.join(root, 'supabase', 'scratch-run');
@@ -70,6 +75,51 @@ test('rental availability is controlled only by product stock flag', () => {
   assert.match(rentalAvailabilityMigration, /'status', 'manual_delivery_required'/);
   assert.match(rentalAvailabilityMigration, /public\.admin_manual_assign_rental_key/);
   assert.match(rentalAvailabilityMigration, /notify pgrst, 'reload schema'/);
+});
+
+test('admin and customer rental counts share enabled, available, and active account totals', () => {
+  const adminList = rentalCountMigration.match(/create or replace function public\.admin_list_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const publicList = rentalCountMigration.match(/create function public\.list_available_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const availableCount = /count\(a\.id\) filter\(where a\.is_enabled and \(a\.lease_until is null or a\.lease_until <= statement_timestamp\(\)\)\)/;
+  const activeCount = /count\(a\.id\) filter\(where a\.is_enabled and a\.lease_until > statement_timestamp\(\)\)/;
+  assert.ok(adminList);
+  assert.ok(publicList);
+  for (const list of [adminList, publicList]) {
+    assert.match(list, availableCount);
+    assert.match(list, activeCount);
+    assert.match(list, /left join private\.rental_accounts as a on a\.rental_product_id = r\.product_id/);
+  }
+  assert.match(publicList, /available_count bigint, active_count bigint, in_stock boolean/);
+  assert.match(rentalCountMigration, /drop function if exists public\.list_available_rental_products\(\)/);
+  assert.match(rentalCountMigration, /grant execute on function public\.list_available_rental_products\(\) to anon, authenticated/);
+  assert.match(rentalCountMigration, /notify pgrst, 'reload schema'/);
+});
+
+test('rental count labels hide available IDs while out of stock and show zero-key manual delivery', () => {
+  const adminLabel = adminHtml.match(/function rentalInventoryCountLabel\(item\)\{[\s\S]*?\n    \}/)?.[0];
+  const customerLabel = homepage.match(/function rentalAvailabilityLabel\(item\)\{[\s\S]*?\n    \}/)?.[0];
+  const noKeysHelper = homepage.match(/function rentalHasNoKeys\(item\)\{[\s\S]*?\n    \}/)?.[0];
+  assert.ok(adminLabel);
+  assert.ok(customerLabel);
+  assert.ok(noKeysHelper);
+  const context = vm.createContext({});
+  vm.runInContext(`${adminLabel};${customerLabel};${noKeysHelper};globalThis.adminLabel=rentalInventoryCountLabel;globalThis.customerLabel=rentalAvailabilityLabel;globalThis.noKeys=rentalHasNoKeys;`, context);
+  const stocked = {in_stock: true, available_count: 4, active_count: 2};
+  const empty = {in_stock: true, available_count: 0, active_count: 0};
+  const outOfStock = {in_stock: false, available_count: 4, active_count: 2};
+  assert.equal(context.adminLabel(stocked), '4 available · 2 rented');
+  assert.equal(context.adminLabel(outOfStock), 'Out of stock · 2 rented');
+  assert.equal(context.customerLabel(stocked), '4 available · 2 rented');
+  assert.equal(context.customerLabel(outOfStock), 'Out of stock');
+  assert.equal(context.noKeys(empty), true);
+  assert.equal(context.noKeys(outOfStock), false);
+  assert.match(adminHtml, /countLabel\.textContent=rentalInventoryCountLabel/);
+  assert.match(adminHtml, /data-available-count="\$\{availableCount\}"/);
+  assert.match(adminHtml, /if\(card\?\.closest\('#rental-inventory-list'\)\)\{[\s\S]*?await renderRentalAdminData\(\)/);
+  assert.match(homepage, /const canRent=inStock/);
+  assert.match(homepage, /0 keys added/);
+  assert.match(homepage, /const availabilityLabel=rentalAvailabilityLabel\(item\)/);
+  assert.match(homepage, /const noKeysNote=rentalHasNoKeys\(item\)/);
 });
 
 test('customers see out-of-stock used, demo, rental, and regular products with purchase actions disabled', () => {

@@ -867,6 +867,13 @@
         await renderRentalAdminData();
       }catch(error){$('rental-inventory-list').innerHTML=`<div class="empty">Could not load Rental Software: ${escapeHtml(error.message)}</div>`}
     }
+    function rentalInventoryCountLabel(item){
+      const availableCount=Math.max(0,Number(item.available_count)||0);
+      const activeCount=Math.max(0,Number(item.active_count)||0);
+      return item.in_stock===true
+        ?`${availableCount} available · ${activeCount} rented`
+        :`Out of stock · ${activeCount} rented`;
+    }
     async function renderRentalAdminData(){
       const [productsResult,requestsResult,rentalAccountsResult]=await Promise.all([
         state.client.rpc('admin_list_rental_products'),
@@ -898,6 +905,7 @@
         const activeCount=Number(item.active_count)||0;
         const inStock=item.in_stock===true;
         const rentalAvailable=inStock;
+        const countLabel=rentalInventoryCountLabel(item);
         const accountRows=(accountsByProduct.get(Number(item.product_id))||[]).map(account=>{
           const accountId=Number(account.account_id);
           const expiry=account.lease_until?Date.parse(account.lease_until):NaN;
@@ -911,7 +919,7 @@
         const accountList=accountRows
           ?`<div class="rental-account-list">${accountRows}</div>`
           :'<div class="rental-account-list"><small>No rental IDs to manage.</small></div>';
-        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'IN STOCK':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ghost" type="button" data-edit-rental-product="${item.product_id}">Edit rate</button><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}">${inStock?'Mark out of stock':'Mark in stock'}</button><button class="btn danger" type="button" data-delete-rental-product="${item.product_id}">Delete software</button></div>${accountList}</div>`;
+        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · <span data-rental-count>${escapeHtml(countLabel)}</span></small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'IN STOCK':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ghost" type="button" data-edit-rental-product="${item.product_id}">Edit rate</button><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}">${inStock?'Mark out of stock':'Mark in stock'}</button><button class="btn danger" type="button" data-delete-rental-product="${item.product_id}">Delete software</button></div>${accountList}</div>`;
       }).join(''):'<div class="empty">No rental products configured.</div>';
       const requests=Array.isArray(requestsResult.data)?requestsResult.data:[];
       $('rental-request-list').innerHTML=requests.length?requests.map(item=>{
@@ -1811,6 +1819,16 @@
         stockButton.classList.toggle('stock-out',inStock);
         stockButton.classList.toggle('stock-in',!inStock);
       }
+      if(isRentalCard&&stockButton){
+        const countLabel=card.querySelector('[data-rental-count]');
+        if(countLabel){
+          countLabel.textContent=rentalInventoryCountLabel({
+            in_stock:inStock,
+            available_count:stockButton.dataset.availableCount,
+            active_count:stockButton.dataset.activeCount
+          });
+        }
+      }
       const statusMessage=card.querySelector('[data-stock-message]');
       if(statusMessage){
         statusMessage.textContent=message||'';
@@ -1845,6 +1863,13 @@
         throw error;
       }finally{
         if(button.isConnected)button.disabled=false;
+      }
+      if(card?.closest('#rental-inventory-list')){
+        try{await renderRentalAdminData()}
+        catch(error){
+          console.error('Stock updated, but rental counts could not refresh:',error);
+          notify('Stock updated, but rental counts could not refresh.');
+        }
       }
     }
     async function setInventoryStock(button,item,rpc,params){
@@ -2611,6 +2636,13 @@
       renderUsedKeyInventory().catch(error=>{
         console.error('Could not refresh Used Keys inventory:',error);
         $('used-key-list').innerHTML=`<div class="empty">Could not refresh Used Keys: ${escapeHtml(error.message)}</div>`;
+      });
+    },60000);
+    setInterval(()=>{
+      if(document.visibilityState!=='visible'||$('rental-panel').classList.contains('hidden'))return;
+      renderRentalAdminData().catch(error=>{
+        console.error('Could not refresh Rental Software inventory:',error);
+        notify('Could not refresh Rental Software inventory.');
       });
     },60000);
     $('used-key-list').addEventListener('click',event=>handleUsedKeyAction(event).catch(error=>notify(`Could not update Used Keys: ${error.message}`)));

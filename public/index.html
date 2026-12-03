@@ -1951,6 +1951,18 @@
       },10000);
     }
 
+    function rentalAvailabilityLabel(item){
+      if(item.in_stock===false)return 'Out of stock';
+      const availableCount=Math.max(0,Number(item.available_count)||0);
+      const activeCount=Math.max(0,Number(item.active_count)||0);
+      return `${availableCount} available${activeCount?` · ${activeCount} rented`:''}`;
+    }
+
+    function rentalHasNoKeys(item){
+      return item.in_stock!==false
+        &&(Number(item.available_count)||0)+(Number(item.active_count)||0)===0;
+    }
+
     function renderRentalProducts(){
       const grid=$('rental-software-grid');
       if(state.rentalProductsError){
@@ -1961,16 +1973,19 @@
         const image=safeHttpUrl(item.image_url)||USED_KEY_FALLBACK_IMAGE;
         const inStock=item.in_stock!==false;
         const canRent=inStock;
-        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${inStock?'Available':'Out of stock'}</p><div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="rental-duration">1 day rental only</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':canRent?'Rent for 1 day':'Unavailable'}</button></div></article>`;
+        const availabilityLabel=rentalAvailabilityLabel(item);
+        const noKeysNote=rentalHasNoKeys(item)?'<small class="rental-duration">0 keys added</small>':'';
+        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${escapeHtml(availabilityLabel)}</p>${noKeysNote}<div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="rental-duration">1 day rental only</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':canRent?'Rent for 1 day':'Unavailable'}</button></div></article>`;
       }).join(''):'<div class="empty">No rental software is available right now.</div>';
       revealPage(grid);
     }
 
     async function refreshRentalProducts(){
       if(!state.client)return;
-      state.rentalProductsLoading=true;
+      const showLoading=state.rentalProductsLoading||state.rentalProductsError!==null;
+      if(showLoading)state.rentalProductsLoading=true;
       state.rentalProductsError=null;
-      renderCategories();
+      if(showLoading)renderCategories();
       const {data,error}=await collectionRpc('list_available_rental_products');
       if(error)throw error;
       state.rentalProducts=Array.isArray(data)?data:[];
@@ -3930,7 +3945,10 @@
         }
         await refreshMyCoupons();
         state.ordersChannel=state.client.channel(`customer-orders-${state.user.id}`)
-          .on('postgres_changes',{event:'*',schema:'public',table:'orders',filter:`user_id=eq.${state.user.id}`},()=>refreshMyOrders())
+          .on('postgres_changes',{event:'*',schema:'public',table:'orders',filter:`user_id=eq.${state.user.id}`},()=>{
+            void refreshMyOrders();
+            void refreshRentalProducts().catch(handleRentalProductsLoadError);
+          })
           .subscribe();
       }else{
         state.balance=0;
@@ -5705,7 +5723,13 @@
         }),Math.max(0,offerLoadDeadline-Date.now()));
         window.setTimeout(showRecentOfferClaimNotification,3000);
         state.client.channel('public-store-changes')
-          .on('postgres_changes',{event:'*',schema:'public',table:'products'},refreshStore)
+          .on('postgres_changes',{event:'*',schema:'public',table:'products'},()=>{
+            void refreshStore().catch(error=>{
+              console.error('Could not refresh the Supabase store:',error);
+              showNotice('The store could not reach Supabase. Check your connection and try again.');
+            });
+            void refreshRentalProducts().catch(handleRentalProductsLoadError);
+          })
           .on('postgres_changes',{event:'*',schema:'public',table:'settings'},refreshStore)
           .on('postgres_changes',{event:'*',schema:'public',table:'offers'},()=>refreshOffers(true).catch(error=>{
             console.error('Could not refresh active offers:',error);
@@ -5717,6 +5741,7 @@
           showNotice('The store could not reach Supabase. Check your connection and try again.');
         }));
         window.addEventListener('focus',()=>refreshUsedKeys().catch(error=>handleUsedKeysLoadError(error,'Could not refresh Used Keys:')));
+        window.addEventListener('focus',()=>refreshRentalProducts().catch(handleRentalProductsLoadError));
         window.addEventListener('focus',()=>refreshOffers(true).catch(error=>{
           console.error('Could not refresh active offers:',error);
           showNotice('Offers could not be refreshed. Please try again later.');
@@ -5730,6 +5755,7 @@
           showNotice('The store could not reach Supabase. Check your connection and try again.');
         }),30000);
         setInterval(()=>refreshUsedKeys().catch(error=>handleUsedKeysLoadError(error,'Could not refresh Used Keys:')),30000);
+        setInterval(()=>refreshRentalProducts().catch(handleRentalProductsLoadError),30000);
       }catch(error){
         console.error('Store initialization failed:',error);
         if(state.productsLoading){

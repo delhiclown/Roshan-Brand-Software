@@ -12,6 +12,10 @@ const availabilityMigration = fs.readFileSync(
   path.join(root, 'supabase', 'migrations', '20261203142800_rental_stock_flag_availability.sql'),
   'utf8'
 );
+const countMigration = fs.readFileSync(
+  path.join(root, 'supabase', 'migrations', '20261203150000_rental_stock_count_display.sql'),
+  'utf8'
+);
 const migration = fs.readFileSync(
   path.join(root, 'supabase', 'migrations', '20261203123800_admin_delete_expired_rental_accounts.sql'),
   'utf8'
@@ -67,6 +71,24 @@ test('rental payment can be verified without stock and manually delivered later'
   assert.match(adminHtml, /data-rental-manual-deliver=/);
   assert.match(adminHtml, /admin_manual_assign_rental_key/);
   assert.match(availabilityMigration, /grant execute on function public\.admin_manual_assign_rental_key\(bigint, text\) to authenticated/);
+});
+
+test('rental account counts move between available and rented as one-day leases change', () => {
+  const paymentReview = availabilityMigration.match(
+    /create or replace function public\.admin_review_rental_payment[\s\S]*?\n\$\$;/i
+  )?.[0];
+  const manualDelivery = availabilityMigration.match(
+    /create or replace function public\.admin_manual_assign_rental_key[\s\S]*?\n\$\$;/i
+  )?.[0];
+  const availableFilter = /count\(a\.id\) filter\(where a\.is_enabled and \(a\.lease_until is null or a\.lease_until <= statement_timestamp\(\)\)\)/;
+  const activeFilter = /count\(a\.id\) filter\(where a\.is_enabled and a\.lease_until > statement_timestamp\(\)\)/;
+  assert.ok(paymentReview);
+  assert.ok(manualDelivery);
+  assert.match(countMigration, availableFilter);
+  assert.match(countMigration, activeFilter);
+  assert.match(paymentReview, /lease_until = clock_timestamp\(\) \+ interval '1 day'/);
+  assert.match(manualDelivery, /lease_order_id, lease_until/);
+  assert.match(manualDelivery, /v_order\.id, v_expires_at/);
 });
 
 test('rental inventory accepts key names only and customer delivery omits legacy passwords', () => {
