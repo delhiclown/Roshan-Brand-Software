@@ -6,6 +6,13 @@ function sendJson(res, status, body) {
   res.status(status).json(body);
 }
 
+function rentalKeyName(accessDetails) {
+  const lines = String(accessDetails ?? '').split(/\r?\n/);
+  const labeledName = lines.find(line => /^\s*(?:Username|Rental key name)\s*:/i.test(line));
+  if (labeledName) return labeledName.replace(/^\s*(?:Username|Rental key name)\s*:\s*/i, '').trim();
+  return lines.filter(line => !/^\s*Password\s*:/i.test(line)).join('\n').trim();
+}
+
 async function jsonOrNull(response) {
   try {
     return await response.json();
@@ -24,7 +31,8 @@ function deliveryEmail(order) {
   if (order.vps_username) details.push(['Username', order.vps_username]);
   if (order.vps_password) details.push(['Password', order.vps_password]);
   if (order.vps_storage_gb) details.push(['Storage', `${order.vps_storage_gb} GB`]);
-  if (order.rental_access) details.push(['Rental access', order.rental_access]);
+  const rentalName = rentalKeyName(order.rental_access);
+  if (rentalName) details.push(['Rental key name', rentalName]);
   const rows = details.map(([label, value]) => `<p><strong>${escapeHtml(label)}:</strong><br><code>${escapeHtml(value)}</code></p>`).join('');
   const text = [
     `Order #${order.order_id} is complete.`,
@@ -61,6 +69,7 @@ module.exports = async function guestOrderEmail(req, res) {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json'
     };
+
     const userResponse = await fetch(`${baseUrl}/auth/v1/user`, { headers });
     if (!userResponse.ok) return sendJson(res, 401, { error: 'Your admin session has expired. Sign in again.' });
 
@@ -94,3 +103,5 @@ module.exports = async function guestOrderEmail(req, res) {
     return sendJson(res, status, { error: error.message || 'Guest order email could not be sent.' });
   }
 };
+
+module.exports.deliveryEmail = deliveryEmail;

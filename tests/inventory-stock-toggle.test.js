@@ -20,8 +20,8 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /Pehle rental ID add karein\. Customers can rent only when an ID is available\./);
   assert.match(adminHtml, /finally\{if\(button\.isConnected\)button\.disabled=false\}/);
   assert.match(adminHtml, /accountProductSelect\.innerHTML=state\.rentalProducts\.length/);
-  assert.match(adminHtml, /button\.textContent='Adding rental IDs…'/);
-  assert.match(adminHtml, /Rental IDs were saved for \$\{softwareName\}, but its inventory count did not increase/);
+  assert.match(adminHtml, /button\.textContent='Adding rental key names…'/);
+  assert.match(adminHtml, /Rental key names were saved for \$\{softwareName\}, but its inventory count did not increase/);
   assert.match(adminHtml, /data-toggle-used-key="\$\{item\.id\}"/);
   assert.match(adminHtml, /Mark out of stock/);
   assert.match(adminHtml, /Mark in stock/);
@@ -51,6 +51,8 @@ test('rental availability requires both product stock and an enabled, unleased a
   assert.match(setStock, /set in_stock = v_in_stock, stock_status = p_stock_status/);
   assert.doesNotMatch(setStock, /rental_accounts|rental_products/);
   assert.match(addAccounts, /extensions\.pgp_sym_encrypt\(v_account, v_encryption_key/);
+  assert.match(addAccounts, /length\(v_account\) not between 1 and 4000/);
+  assert.doesNotMatch(addAccounts, /Username:|Password:|p_username|p_password/);
   assert.match(rentalMigration, /grant execute on function public\.admin_add_rental_accounts\(bigint, text\[\]\) to authenticated/);
   assert.match(homepage, /const canRent=inStock&&available>0/);
 });

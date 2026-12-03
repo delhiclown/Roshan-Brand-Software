@@ -2,9 +2,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const vm = require('node:vm');
 
 const root = path.join(__dirname, '..');
 const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8');
+const homepage = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
+const guestOrderEmail = require('../api/guest-order-email');
 const migration = fs.readFileSync(
   path.join(root, 'supabase', 'migrations', '20261203123800_admin_delete_expired_rental_accounts.sql'),
   'utf8'
@@ -40,11 +43,40 @@ test('rental account listing and removal RPCs are admin-only and retain order hi
   assert.doesNotMatch(migration, /delete from private\.rental_accounts/);
 });
 
+test('rental inventory accepts key names only and customer delivery omits legacy passwords', () => {
+  assert.match(adminHtml, /id="rental-account-key-name" type="text"/);
+  assert.doesNotMatch(adminHtml, /id="rental-account-(?:username|password)"/);
+  assert.doesNotMatch(adminHtml, /Rental password|username<TAB>password/);
+  assert.match(adminHtml, /const keyName=\$\('rental-account-key-name'\)\.value\.trim\(\)/);
+  assert.match(adminHtml, /if\(keyName\)accounts\.push\(keyName\)/);
+  assert.match(adminHtml, /for\(const rawLine of bulkLines\)accounts\.push\(rawLine\.trim\(\)\)/);
+  assert.match(adminHtml, /rpc\('admin_add_rental_accounts',\{p_product_id:productId,p_accounts:accounts\}\)/);
+  assert.match(adminHtml, /rental-account-key-name'\)\.value=''/);
+  assert.match(adminHtml, /await renderRentalAdminData\(\)/);
+
+  assert.match(homepage, /function rentalKeyName\(accessDetails\)/);
+  assert.match(homepage, /rentalKeyName\(item\.access_details\)/);
+  assert.match(homepage, /RENTAL KEY NAME -/);
+  const keyNameFunction = homepage.match(/function rentalKeyName\(accessDetails\)\{[\s\S]*?\n    \}/)?.[0];
+  assert.ok(keyNameFunction);
+  const browserContext = vm.createContext({});
+  vm.runInContext(`${keyNameFunction};globalThis.rentalKeyName=rentalKeyName;`, browserContext);
+  assert.equal(browserContext.rentalKeyName('RANGER-KEY'), 'RANGER-KEY');
+  assert.equal(browserContext.rentalKeyName('Username: RANGER-KEY\nPassword: private-value'), 'RANGER-KEY');
+  const guestEmail = guestOrderEmail.deliveryEmail({
+    order_id: 7,
+    guest_email: 'customer@example.com',
+    product_name: 'RANGER',
+    rental_access: 'Username: RANGER-KEY\nPassword: private-value'
+  });
+  assert.match(guestEmail.text, /Rental key name: RANGER-KEY/);
+  assert.doesNotMatch(guestEmail.text, /private-value|Password:/);
+});
+
 test('rental products support rate edits, stock toggles, and history-preserving removal', () => {
   assert.match(adminHtml, /id="rental-account-product"/);
-  assert.match(adminHtml, /id="rental-account-username"/);
-  assert.match(adminHtml, /id="rental-account-password" type="password"/);
-  assert.match(adminHtml, /username<TAB>password/);
+  assert.match(adminHtml, /id="rental-account-key-name"/);
+  assert.match(adminHtml, /one key name per line/);
   assert.match(adminHtml, /const bulkLines=\$\('rental-accounts'\)\.value\.split\(\/\\r\?\\n\/\)/);
   assert.match(adminHtml, /await renderRentalAdminData\(\)/);
   assert.match(adminHtml, /data-edit-rental-product="\$\{item\.product_id\}">Edit rate/);

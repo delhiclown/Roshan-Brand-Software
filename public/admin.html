@@ -482,7 +482,7 @@
         </div>
       </section>
       <section id="rental-panel" class="panel hidden" data-card-tone="software">
-        <div class="bar" style="margin-bottom:15px"><div><h2 class="title-premium">Rental Software</h2><p class="sub desc-premium" style="margin:3px 0 0">Set one-day rates, add encrypted login IDs, and review UTR payments.</p></div><button id="rental-refresh" class="btn ghost" type="button">Refresh</button></div>
+        <div class="bar" style="margin-bottom:15px"><div><h2 class="title-premium">Rental Software</h2><p class="sub desc-premium" style="margin:3px 0 0">Set one-day rates, add encrypted rental key names, and review UTR payments.</p></div><button id="rental-refresh" class="btn ghost" type="button">Refresh</button></div>
         <div class="admin-grid">
           <section class="panel" style="margin:0"><h3>Rental product and daily rate</h3>
             <form id="rental-product-form">
@@ -492,10 +492,9 @@
             </form>
             <form id="rental-accounts-form" style="margin-top:24px">
               <div class="field"><label for="rental-account-product">Software</label><select id="rental-account-product" required></select></div>
-              <div class="field"><label for="rental-account-username">Rental ID / username</label><input id="rental-account-username" type="text" maxlength="4000" autocomplete="username" placeholder="Enter one ID or username"></div>
-              <div class="field"><label for="rental-account-password">Rental password (optional)</label><input id="rental-account-password" type="password" maxlength="4000" autocomplete="new-password" placeholder="Enter password for this login"></div>
-              <div class="field"><label for="rental-accounts">Bulk add · one rental login per line</label><textarea id="rental-accounts" maxlength="100000" placeholder="One ID per line, or username<TAB>password"></textarea><small class="sub">For one ID, fill the fields above. Bulk accepts a plain ID per line or username, a tab, then password. Each line becomes one encrypted rental ID. Up to 100 entries.</small></div>
-              <button class="btn ghost" type="submit">Add rental IDs</button><div class="error" id="rental-accounts-error" aria-live="polite"></div>
+              <div class="field"><label for="rental-account-key-name">Rental key name</label><input id="rental-account-key-name" type="text" maxlength="4000" placeholder="Enter one rental key name"></div>
+              <div class="field"><label for="rental-accounts">Bulk add · one key name per line</label><textarea id="rental-accounts" maxlength="400099" placeholder="One rental key name per line"></textarea><small class="sub">Enter one key name above, or add multiple names below, one per line. Each name is encrypted as a rental ID. Up to 100 entries.</small></div>
+              <button class="btn ghost" type="submit">Add rental key names</button><div class="error" id="rental-accounts-error" aria-live="polite"></div>
             </form>
           </section>
           <section class="panel" style="margin:0"><h3>Rental inventory</h3><p class="sub">Delete available or expired rental IDs. IDs currently rented by a customer are protected.</p><div id="rental-inventory-list" class="product-list"></div></section>
@@ -969,29 +968,20 @@
     async function addRentalAccounts(event){
       event.preventDefault();
       const productId=Number($('rental-account-product').value);
-      const username=$('rental-account-username').value.trim();
-      const password=$('rental-account-password').value;
+      const keyName=$('rental-account-key-name').value.trim();
       const bulkLines=$('rental-accounts').value.split(/\r?\n/).filter(value=>value.trim());
       const accounts=[];
       const button=$('rental-accounts-form').querySelector('[type="submit"]');
       $('rental-accounts-error').textContent='';
       if(!Number.isSafeInteger(productId)||productId<=0){$('rental-accounts-error').textContent='Save a rental rate for the software before adding rental IDs.';return}
-      if(password.trim()&&!username){$('rental-accounts-error').textContent='Enter the rental ID or username for this password.';return}
-      if(username)accounts.push(password.trim()?`Username: ${username}\nPassword: ${password}`:username);
-      for(const rawLine of bulkLines){
-        const tab=rawLine.indexOf('\t');
-        if(tab<0){accounts.push(rawLine.trim());continue}
-        const bulkUsername=rawLine.slice(0,tab).trim();
-        const bulkPassword=rawLine.slice(tab+1);
-        if(!bulkUsername||!bulkPassword.trim()){$('rental-accounts-error').textContent='Each bulk username<TAB>password line must include both values.';return}
-        accounts.push(`Username: ${bulkUsername}\nPassword: ${bulkPassword}`);
-      }
-      if(!accounts.length||accounts.length>100||accounts.some(value=>value.length>4000)){$('rental-accounts-error').textContent='Enter 1 to 100 rental IDs, each up to 4,000 characters.';return}
+      if(keyName)accounts.push(keyName);
+      for(const rawLine of bulkLines)accounts.push(rawLine.trim());
+      if(!accounts.length||accounts.length>100||accounts.some(value=>value.length>4000)){$('rental-accounts-error').textContent='Enter 1 to 100 rental key names, each up to 4,000 characters.';return}
       const softwareName=$('rental-account-product').selectedOptions[0]?.textContent||'selected software';
       const currentInventory=state.rentalProducts.find(item=>Number(item.product_id)===productId);
       const previousAccountCount=(Number(currentInventory?.available_count)||0)+(Number(currentInventory?.active_count)||0);
       button.disabled=true;
-      button.textContent='Adding rental IDs…';
+      button.textContent='Adding rental key names…';
       try{
         const {data,error}=await state.client.rpc('admin_add_rental_accounts',{p_product_id:productId,p_accounts:accounts});
         if(error)throw error;
@@ -1000,28 +990,27 @@
         if(!Number.isSafeInteger(added)||added!==accounts.length){
           throw new Error(`The server confirmed ${Number.isFinite(added)?added:0} of ${accounts.length} rental IDs.`);
         }
-        $('rental-account-username').value='';
-        $('rental-account-password').value='';
+        $('rental-account-key-name').value='';
         $('rental-accounts').value='';
         $('rental-accounts-error').textContent='';
-        notify(`${added} rental ID${added===1?'':'s'} added for ${softwareName}.`);
+        notify(`${added} rental key name${added===1?'':'s'} added for ${softwareName}.`);
         try{
           await renderRentalAdminData();
           const updatedInventory=state.rentalProducts.find(item=>Number(item.product_id)===productId);
           const updatedAccountCount=(Number(updatedInventory?.available_count)||0)+(Number(updatedInventory?.active_count)||0);
           if(!updatedInventory||updatedAccountCount<previousAccountCount+added){
-            notify(`Rental IDs were saved for ${softwareName}, but its inventory count did not increase. Refresh the list and verify the database migration.`);
+            notify(`Rental key names were saved for ${softwareName}, but its inventory count did not increase. Refresh the list and verify the database migration.`);
           }
         }
         catch(error){
-          console.error('Rental IDs were saved, but inventory could not refresh:',error);
-          notify('Rental IDs were saved, but inventory did not refresh. Use Refresh to verify the count.');
+          console.error('Rental key names were saved, but inventory could not refresh:',error);
+          notify('Rental key names were saved, but inventory did not refresh. Use Refresh to verify the count.');
         }
       }catch(error){
-        $('rental-accounts-error').textContent=error.message||'Could not add rental IDs.';
+        $('rental-accounts-error').textContent=error.message||'Could not add rental key names.';
       }finally{
         button.disabled=false;
-        button.textContent='Add rental IDs';
+        button.textContent='Add rental key names';
       }
     }
     async function deleteRentalAccount(button){
