@@ -8,6 +8,10 @@ const root = path.join(__dirname, '..');
 const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8');
 const homepage = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
 const guestOrderEmail = require('../api/guest-order-email');
+const availabilityMigration = fs.readFileSync(
+  path.join(root, 'supabase', 'migrations', '20261203142800_rental_stock_flag_availability.sql'),
+  'utf8'
+);
 const migration = fs.readFileSync(
   path.join(root, 'supabase', 'migrations', '20261203123800_admin_delete_expired_rental_accounts.sql'),
   'utf8'
@@ -41,6 +45,28 @@ test('rental account listing and removal RPCs are admin-only and retain order hi
   assert.match(migration, /if v_account\.lease_until > clock_timestamp\(\) then/);
   assert.match(migration, /set is_enabled = false/);
   assert.doesNotMatch(migration, /delete from private\.rental_accounts/);
+});
+
+test('rental payment can be verified without stock and manually delivered later', () => {
+  const paymentReview = availabilityMigration.match(
+    /create or replace function public\.admin_review_rental_payment[\s\S]*?\n\$\$;/i
+  )?.[0];
+  const manualDelivery = availabilityMigration.match(
+    /create or replace function public\.admin_manual_assign_rental_key[\s\S]*?\n\$\$;/i
+  )?.[0];
+  assert.ok(paymentReview);
+  assert.ok(manualDelivery);
+  assert.match(paymentReview, /if not found then[\s\S]*?payment_status = 'paid'[\s\S]*?'status', 'manual_delivery_required'/);
+  assert.match(manualDelivery, /o\.payment_status = 'paid' and o\.utr_number is not null/);
+  assert.match(manualDelivery, /extensions\.pgp_sym_encrypt\(v_key_name, v_encryption_key/);
+  assert.match(manualDelivery, /lease_order_id, lease_until/);
+  assert.match(manualDelivery, /status = 'completed', payment_status = 'paid'/);
+  assert.match(manualDelivery, /interval '1 day'/);
+  assert.match(availabilityMigration, /payment_status text\s*\)/);
+  assert.match(adminHtml, /manualDelivery=item\.status==='new'&&item\.payment_status==='paid'/);
+  assert.match(adminHtml, /data-rental-manual-deliver=/);
+  assert.match(adminHtml, /admin_manual_assign_rental_key/);
+  assert.match(availabilityMigration, /grant execute on function public\.admin_manual_assign_rental_key\(bigint, text\) to authenticated/);
 });
 
 test('rental inventory accepts key names only and customer delivery omits legacy passwords', () => {

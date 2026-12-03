@@ -8,6 +8,10 @@ const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8
 const homepage = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'supabase', 'inventory-stock-toggle-migration.sql'), 'utf8');
 const rentalMigration = fs.readFileSync(path.join(root, 'supabase', 'demo-keys-migration.sql'), 'utf8');
+const rentalAvailabilityMigration = fs.readFileSync(
+  path.join(root, 'supabase', 'migrations', '20261203142800_rental_stock_flag_availability.sql'),
+  'utf8'
+);
 const scratchRoot = path.join(root, 'supabase', 'scratch-run');
 
 test('admin inventory cards expose independent stock toggles without replacing Hide/Show', () => {
@@ -15,9 +19,10 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /data-stock-toggle data-used-key-stock="\$\{item\.id\}"/);
   assert.match(adminHtml, /data-stock-toggle data-demo-stock="\$\{item\.product_id\}"/);
   assert.match(adminHtml, /data-stock-toggle data-stock="\$\{item\.product_id\}"/);
-  assert.match(adminHtml, /const rentalAvailable=inStock&&availableCount>0/);
+  assert.match(adminHtml, /const rentalAvailable=inStock/);
+  assert.match(adminHtml, /rentalAvailable\?'IN STOCK':'OUT OF STOCK'/);
+  assert.doesNotMatch(adminHtml, /Pehle rental ID add karein/);
   assert.doesNotMatch(adminHtml, /canMarkInStock|stockButtonLabel/);
-  assert.match(adminHtml, /Pehle rental ID add karein\. Customers can rent only when an ID is available\./);
   assert.match(adminHtml, /finally\{if\(button\.isConnected\)button\.disabled=false\}/);
   assert.match(adminHtml, /accountProductSelect\.innerHTML=state\.rentalProducts\.length/);
   assert.match(adminHtml, /button\.textContent='Adding rental key names…'/);
@@ -34,27 +39,37 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /button\.disabled=true/);
 });
 
-test('rental availability requires both product stock and an enabled, unleased account', () => {
-  const adminList = migration.match(/create function public\.admin_list_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
-  const publicList = migration.match(/create function public\.list_available_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
-  const setStock = migration.match(/create or replace function public\.admin_set_product_stock[\s\S]*?\n\$\$;/i)?.[0];
+test('rental availability is controlled only by product stock flag', () => {
+  const adminList = rentalAvailabilityMigration.match(/create or replace function public\.admin_list_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const publicList = rentalAvailabilityMigration.match(/create or replace function public\.list_available_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const setStock = rentalAvailabilityMigration.match(/create or replace function public\.admin_set_product_stock[\s\S]*?\n\$\$;/i)?.[0];
+  const createRental = rentalAvailabilityMigration.match(/create or replace function public\.create_rental_order[\s\S]*?\n\$\$;/i)?.[0];
+  const guestCreate = rentalAvailabilityMigration.match(/create or replace function public\.guest_create_order[\s\S]*?\n\$\$;/i)?.[0];
   const addAccounts = rentalMigration.match(/create or replace function public\.admin_add_rental_accounts[\s\S]*?\n\$\$;/i)?.[0];
   assert.ok(adminList);
   assert.ok(publicList);
   assert.ok(setStock);
+  assert.ok(createRental);
+  assert.ok(guestCreate);
   assert.ok(addAccounts);
   assert.match(adminList, /count\(a\.id\) filter\(where a\.is_enabled and \(a\.lease_until is null or a\.lease_until <= clock_timestamp\(\)\)\)/);
   assert.match(adminList, /count\(a\.id\) filter\(where a\.is_enabled and a\.lease_until > clock_timestamp\(\)\)/);
   assert.match(adminList, /p\.in_stock and \(p\.stock_status is null or p\.stock_status = 'available'\)/);
-  assert.match(publicList, /having count\(a\.id\) filter\(where a\.is_enabled and \(a\.lease_until is null or a\.lease_until <= clock_timestamp\(\)\)\) > 0/);
+  assert.doesNotMatch(publicList, /having count\(a\.id\)/);
   assert.match(publicList, /p\.in_stock and \(p\.stock_status is null or p\.stock_status = 'available'\)/);
   assert.match(setStock, /set in_stock = v_in_stock, stock_status = p_stock_status/);
-  assert.doesNotMatch(setStock, /rental_accounts|rental_products/);
+  assert.doesNotMatch(setStock, /rental_accounts|available_count/);
+  assert.doesNotMatch(createRental, /rental_accounts|No rental IDs are currently available/);
+  assert.doesNotMatch(guestCreate, /No rental IDs are currently available|private\.rental_accounts/);
   assert.match(addAccounts, /extensions\.pgp_sym_encrypt\(v_account, v_encryption_key/);
   assert.match(addAccounts, /length\(v_account\) not between 1 and 4000/);
   assert.doesNotMatch(addAccounts, /Username:|Password:|p_username|p_password/);
   assert.match(rentalMigration, /grant execute on function public\.admin_add_rental_accounts\(bigint, text\[\]\) to authenticated/);
-  assert.match(homepage, /const canRent=inStock&&available>0/);
+  assert.match(homepage, /const canRent=inStock/);
+  assert.match(rentalAvailabilityMigration, /o\.payment_status = 'pending'/);
+  assert.match(rentalAvailabilityMigration, /'status', 'manual_delivery_required'/);
+  assert.match(rentalAvailabilityMigration, /public\.admin_manual_assign_rental_key/);
+  assert.match(rentalAvailabilityMigration, /notify pgrst, 'reload schema'/);
 });
 
 test('customers see out-of-stock used, demo, rental, and regular products with purchase actions disabled', () => {

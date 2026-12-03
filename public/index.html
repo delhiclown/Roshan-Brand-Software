@@ -1959,10 +1959,9 @@
       }
       grid.innerHTML=state.rentalProducts.length?state.rentalProducts.map(item=>{
         const image=safeHttpUrl(item.image_url)||USED_KEY_FALLBACK_IMAGE;
-        const available=Number(item.available_count)||0;
         const inStock=item.in_stock!==false;
-        const canRent=inStock&&available>0;
-        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${!inStock?'Out of stock':available?'Available':'Currently unavailable'}</p><div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="rental-duration">1 day rental only</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':canRent?'Rent for 1 day':'Unavailable'}</button></div></article>`;
+        const canRent=inStock;
+        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${inStock?'Available':'Out of stock'}</p><div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="rental-duration">1 day rental only</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':canRent?'Rent for 1 day':'Unavailable'}</button></div></article>`;
       }).join(''):'<div class="empty">No rental software is available right now.</div>';
       revealPage(grid);
     }

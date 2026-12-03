@@ -897,7 +897,7 @@
         const availableCount=Number(item.available_count)||0;
         const activeCount=Number(item.active_count)||0;
         const inStock=item.in_stock===true;
-        const rentalAvailable=inStock&&availableCount>0;
+        const rentalAvailable=inStock;
         const accountRows=(accountsByProduct.get(Number(item.product_id))||[]).map(account=>{
           const accountId=Number(account.account_id);
           const expiry=account.lease_until?Date.parse(account.lease_until):NaN;
@@ -911,10 +911,23 @@
         const accountList=accountRows
           ?`<div class="rental-account-list">${accountRows}</div>`
           :'<div class="rental-account-list"><small>No rental IDs to manage.</small></div>';
-        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'AVAILABLE':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ghost" type="button" data-edit-rental-product="${item.product_id}">Edit rate</button><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}">${inStock?'Mark out of stock':'Mark in stock'}</button><button class="btn danger" type="button" data-delete-rental-product="${item.product_id}">Delete software</button><small class="stock-message" data-stock-message aria-live="polite">${availableCount+activeCount===0?'Pehle rental ID add karein. Customers can rent only when an ID is available.':''}</small></div>${accountList}</div>`;
+        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'IN STOCK':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ghost" type="button" data-edit-rental-product="${item.product_id}">Edit rate</button><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}">${inStock?'Mark out of stock':'Mark in stock'}</button><button class="btn danger" type="button" data-delete-rental-product="${item.product_id}">Delete software</button></div>${accountList}</div>`;
       }).join(''):'<div class="empty">No rental products configured.</div>';
       const requests=Array.isArray(requestsResult.data)?requestsResult.data:[];
-      $('rental-request-list').innerHTML=requests.length?requests.map(item=>`<article class="product-row"><div><strong>Order #${escapeHtml(item.order_id)} · ${escapeHtml(item.software_name)}</strong><small>${escapeHtml(item.customer_email)} · ₹${money(item.amount)} / one day${item.guest_order?' · Guest':''}</small><small>${item.status==='new'?`UTR: ${escapeHtml(item.utr_number)} · ${escapeHtml(item.created_at)}`:'Payment verified · delivery email pending'}</small>${item.status==='new'?`<input data-rental-reason="${escapeHtml(item.order_id)}" maxlength="1000" value="Payment could not be verified" aria-label="Rejection reason for rental order ${escapeHtml(item.order_id)}">`:''}</div><div class="product-row-actions">${item.status==='new'?`<button class="btn gold" type="button" data-rental-review="approve" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="${item.guest_order?'true':'false'}">Verify &amp; assign</button><button class="btn danger" type="button" data-rental-review="reject" data-rental-order="${escapeHtml(item.order_id)}">Reject</button>`:item.guest_order&&!item.email_sent?`<button class="btn ghost" type="button" data-rental-review="email" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="true">Retry delivery email</button>`:''}</div></article>`).join(''):'<div class="empty">No rental payment requests.</div>';
+      $('rental-request-list').innerHTML=requests.length?requests.map(item=>{
+        const manualDelivery=item.status==='new'&&item.payment_status==='paid';
+        const statusText=manualDelivery
+          ?'Payment verified · manual delivery required'
+          :item.status==='new'?`UTR: ${escapeHtml(item.utr_number)} · ${escapeHtml(item.created_at)}`:'Payment verified · delivery email pending';
+        const actions=manualDelivery
+          ?`<input data-rental-manual-key="${escapeHtml(item.order_id)}" maxlength="4000" aria-label="Manual rental key name for order ${escapeHtml(item.order_id)}" placeholder="Rental key name"><button class="btn gold" type="button" data-rental-manual-deliver="${escapeHtml(item.order_id)}" data-rental-guest="${item.guest_order?'true':'false'}">Complete manual delivery</button><small class="error" data-rental-manual-error="${escapeHtml(item.order_id)}" aria-live="polite"></small>`
+          :item.status==='new'
+            ?`<input data-rental-reason="${escapeHtml(item.order_id)}" maxlength="1000" value="Payment could not be verified" aria-label="Rejection reason for rental order ${escapeHtml(item.order_id)}"><button class="btn gold" type="button" data-rental-review="approve" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="${item.guest_order?'true':'false'}">Verify &amp; assign</button><button class="btn danger" type="button" data-rental-review="reject" data-rental-order="${escapeHtml(item.order_id)}">Reject</button>`
+            :item.guest_order&&!item.email_sent
+              ?`<button class="btn ghost" type="button" data-rental-review="email" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="true">Retry delivery email</button>`
+              :'';
+        return `<article class="product-row"><div><strong>Order #${escapeHtml(item.order_id)} · ${escapeHtml(item.software_name)}</strong><small>${escapeHtml(item.customer_email)} · ₹${money(item.amount)} / one day${item.guest_order?' · Guest':''}</small><small>${statusText}</small></div><div class="product-row-actions">${actions}</div></article>`;
+      }).join(''):'<div class="empty">No rental payment requests.</div>';
     }
     async function saveRentalProduct(event){
       event.preventDefault();
@@ -1047,6 +1060,9 @@
         const {data,error}=await state.client.rpc('admin_review_rental_payment',{p_order_id:orderId,p_approve:approve,p_reason:reason});
         if(error)throw error;
         if(!data?.ok)throw new Error(data?.message||'Could not review rental payment.');
+        if(approve&&data.status==='manual_delivery_required'){
+          notify(`Rental order #${orderId} payment verified. Enter a manual rental key name below to complete delivery.`);
+        }
         if(approve&&data.status==='completed'&&button.dataset.rentalGuest==='true'){
           try{
             await sendGuestOrderEmail(orderId);
@@ -1058,6 +1074,35 @@
         await renderRentalAdminData();
       }catch(error){notify(`Could not review rental request: ${error.message}`)}
       finally{if(button.isConnected)button.disabled=false}
+    }
+    async function deliverManualRentalKey(button){
+      const orderId=Number(button?.dataset.rentalManualDeliver);
+      if(!Number.isSafeInteger(orderId)||orderId<=0)throw new Error('Choose a valid rental order.');
+      const card=button.closest('.product-row');
+      const input=card?.querySelector(`[data-rental-manual-key="${CSS.escape(String(orderId))}"]`);
+      const errorNode=card?.querySelector(`[data-rental-manual-error="${CSS.escape(String(orderId))}"]`);
+      const keyName=input?.value.trim()||'';
+      if(errorNode)errorNode.textContent='';
+      if(!keyName){if(errorNode)errorNode.textContent='Enter the rental key name.';return}
+      button.disabled=true;
+      try{
+        const {data,error}=await state.client.rpc('admin_manual_assign_rental_key',{p_order_id:orderId,p_key_name:keyName});
+        if(error)throw error;
+        if(!data?.ok)throw new Error(data?.message||'Could not complete manual rental delivery.');
+        if(button.dataset.rentalGuest==='true'){
+          try{
+            await sendGuestOrderEmail(orderId);
+            notify(`Rental order #${orderId} manually delivered. Guest delivery email sent.`);
+          }catch(emailError){
+            notify(`Rental order #${orderId} manually delivered, but email failed: ${emailError.message}`);
+          }
+        }else notify(`Rental order #${orderId} manually delivered.`);
+        await renderRentalAdminData();
+      }catch(error){
+        if(errorNode)errorNode.textContent=error.message||'Could not complete manual rental delivery.';
+      }finally{
+        if(button.isConnected)button.disabled=false;
+      }
     }
     async function renderUsedKeyInventory(){
       const {data,error}=await state.client.rpc('admin_list_used_keys_with_plan');
@@ -1757,12 +1802,9 @@
     function updateStockToggle(card,inStock,message,isError=false){
       if(!card)return;
       const stockButton=card.querySelector('[data-stock-toggle]');
-      const rentalItem=card.closest('#rental-inventory-list')&&stockButton
-        ?state.rentalProducts.find(item=>String(item.product_id)===stockButton.dataset.stock)
-        :null;
-      const available=inStock&&(!rentalItem||Number(rentalItem.available_count)>0);
+      const isRentalCard=Boolean(card.closest('#rental-inventory-list'));
       const badge=card.querySelector('[data-stock-badge]');
-      if(badge){badge.textContent=available?'AVAILABLE':'OUT OF STOCK';badge.classList.toggle('live',available);badge.classList.toggle('out',!available)}
+      if(badge){badge.textContent=inStock?(isRentalCard?'IN STOCK':'AVAILABLE'):'OUT OF STOCK';badge.classList.toggle('live',inStock);badge.classList.toggle('out',!inStock)}
       if(stockButton){
         stockButton.textContent=inStock?'Mark out of stock':'Mark in stock';
         stockButton.dataset.nextStock=inStock?'out_of_stock':'available';
@@ -1796,11 +1838,7 @@
         });
         if(error)throw error;
         if(!data?.ok)throw new Error(data?.message||'Could not update stock status.');
-        const rentalItem=state.rentalProducts.find(product=>String(product.product_id)===String(id));
-        const message=rentalItem&&Number(rentalItem.available_count)===0
-          ?'Stock flag updated. Pehle rental ID add karein; customers cannot rent without an available ID.'
-          :'Stock updated.';
-        updateStockToggle(card,next,message);
+        updateStockToggle(card,next,'Stock updated.');
       }catch(error){
         matchedItems.forEach(product=>{product.in_stock=previous;product.stock_status=previous?'available':'out_of_stock'});
         updateStockToggle(card,previous,error.message||'Could not update stock status.',true);
@@ -2612,7 +2650,14 @@
       setProductStock(button.dataset.stock,button.dataset.nextStock,button)
         .catch(error=>notify(`Could not update stock status: ${error.message}`));
     });
-    $('rental-request-list').addEventListener('click',event=>reviewRentalRequest(event));
+    $('rental-request-list').addEventListener('click',event=>{
+      const manualButton=event.target instanceof Element?event.target.closest('[data-rental-manual-deliver]'):null;
+      if(manualButton&&$('rental-request-list').contains(manualButton)){
+        deliverManualRentalKey(manualButton).catch(error=>notify(`Could not complete manual rental delivery: ${error.message}`));
+        return;
+      }
+      reviewRentalRequest(event);
+    });
     $('rental-refresh').addEventListener('click',()=>renderRentalAdminData().catch(error=>notify(`Could not load Rental Software: ${error.message}`)));
     $('order-requests-refresh').addEventListener('click',()=>refreshOrderRequestCounts().then(renderOrderRequests).catch(error=>{$('order-request-list').innerHTML=`<div class="empty">${escapeHtml(error.message)}</div>`}));
     $('order-request-prev').addEventListener('click',()=>{if(state.orderRequestPage>1){state.orderRequestPage--;renderOrderRequests()}});
