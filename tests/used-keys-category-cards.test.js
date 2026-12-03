@@ -13,6 +13,14 @@ const demoRentalSql = fs.readFileSync(path.join(root, 'supabase', 'demo-keys-mig
 const recentMigrations = fs.readdirSync(path.join(root, 'supabase', 'migrations'))
   .filter(name => /^20261121.*\.sql$/.test(name))
   .map(name => fs.readFileSync(path.join(root, 'supabase', 'migrations', name), 'utf8'));
+const optimizedCategoryImages = [
+  'software-laptop-optimized.webp',
+  'used-keys-banner-optimized.webp',
+  'demo-keys-banner-optimized.webp',
+  'rental-software-banner-optimized.webp',
+  'vps-datacenter-optimized.webp',
+  'proxy-logo-navy-optimized.webp'
+];
 
 test('homepage collection and category grids render all six requested cards in order', () => {
   const expected = ['Software', 'Used Keys', 'Rental Software', 'Demo Keys', 'Residential Proxies', 'Windows VPS'];
@@ -30,18 +38,35 @@ test('homepage collection and category grids render all six requested cards in o
   assert.match(homepage, /'demo-keys':'demo-keys-view'/);
   assert.match(homepage, /grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
   assert.match(homepage, /category\.id==='used-keys'\?'<span class="hero-category-art"/);
-  assert.match(homepage, /src="\/categories\/used-keys-banner\.png"/);
-  assert.match(homepage, /category\.id === 'used-keys' \? '\/categories\/used-keys-banner\.png'/);
+  assert.match(homepage, /src="\/categories\/used-keys-banner-optimized\.webp"/);
+  assert.match(homepage, /category\.id === 'used-keys' \? '\/categories\/used-keys-banner-optimized\.webp'/);
   assert.match(homepage, /\.category\[data-collection="used-keys"\] \.category-banner-image\{object-fit:contain;background:#060b17\}/);
   assert.match(homepage, /category\.id==='demo-keys'\?'<span class="hero-category-art"/);
-  assert.match(homepage, /src="\/categories\/demo-keys-banner\.png"/);
-  assert.match(homepage, /category\.id === 'demo-keys' \? '\/categories\/demo-keys-banner\.png'/);
+  assert.match(homepage, /src="\/categories\/demo-keys-banner-optimized\.webp"/);
+  assert.match(homepage, /category\.id === 'demo-keys' \? '\/categories\/demo-keys-banner-optimized\.webp'/);
   assert.match(homepage, /\.category\[data-collection="demo-keys"\] \.category-banner-image\{object-fit:contain;background:#060b17\}/);
   assert.match(homepage, /category\.id==='rental-software'\?'<span class="hero-category-art"/);
-  assert.match(homepage, /src="\/categories\/rental-software-banner\.png"/);
-  assert.match(homepage, /category\.id === 'rental-software' \? '\/categories\/rental-software-banner\.png'/);
+  assert.match(homepage, /src="\/categories\/rental-software-banner-optimized\.webp"/);
+  assert.match(homepage, /category\.id === 'rental-software' \? '\/categories\/rental-software-banner-optimized\.webp'/);
   assert.match(homepage, /\.category\[data-collection="rental-software"\] \.category-banner-image\{object-fit:contain;background:#060b17\}/);
   assert.match(homepage, /@media\(max-width:639\.98px\)\{[\s\S]*?\.hero-category-grid,\.category-grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+});
+
+test('homepage artwork is compressed and lazy-loaded for quicker mobile visits', () => {
+  const totalBytes = optimizedCategoryImages.reduce((total, filename) => {
+    const imagePath = path.join(root, 'public', 'categories', filename);
+    assert.ok(fs.existsSync(imagePath), `${filename} is missing`);
+    assert.ok(homepage.includes(filename), `${filename} is not referenced by the homepage`);
+    return total + fs.statSync(imagePath).size;
+  }, 0);
+  assert.ok(totalBytes < 100 * 1024, `collection artwork uses ${totalBytes} bytes`);
+  assert.match(homepage, /hero-category-art[^<]*<img[^>]+loading="lazy"/);
+});
+
+test('rental duration is displayed as an active one-day price label', () => {
+  assert.match(homepage, /class="rental-duration">1 day rental only<\/small>/);
+  assert.doesNotMatch(homepage, /class="used-key-original">1 day rental only<\/small>/);
+  assert.match(homepage, /\.rental-duration\{display:block;color:var\(--muted\);font-size:11px\}/);
 });
 
 test('Used Keys card count is based on live available inventory and refreshed in the background', () => {

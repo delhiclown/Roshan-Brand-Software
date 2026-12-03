@@ -477,6 +477,7 @@
     .checkout-coupon-message{grid-column:1/-1;min-height:16px;font-size:11px}
     .checkout-coupon-message.success{color:#74dfaa}.checkout-coupon-message.error{color:#ff929a}
     .used-key-original{display:block;color:var(--muted);font-size:11px;text-decoration:line-through}
+    .rental-duration{display:block;color:var(--muted);font-size:11px}
     .used-key-badge{display:inline-flex;width:max-content;margin:0 0 9px;padding:4px 8px;border:1px solid rgba(245,192,74,.38);border-radius:999px;color:var(--gold);font-size:10px;font-weight:800;letter-spacing:.08em}
     .used-key-note{margin-top:8px!important;color:var(--muted)!important;font-size:11px!important}
     .used-key-card .product-image-wrap{margin-bottom:16px}
@@ -1509,7 +1510,7 @@
       $('hero-category-grid').innerHTML = categories.map(category => {
         const productCount = state.products.filter(product => normalizeCategory(product.category) === normalizeCategory(category.id)).length;
         const countLabel = categoryCountLabel(category,productCount,true);
-        const categoryArt=category.id==='used-keys'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/used-keys-banner.png" alt="" decoding="async"></span>':category.id==='demo-keys'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/demo-keys-banner.png" alt="" decoding="async"></span>':category.id==='rental-software'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/rental-software-banner.png" alt="" decoding="async"></span>':category.id==='software'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/software-laptop-8k.webp" alt="" decoding="async"></span>':category.id==='vps'||category.id==='proxy'||category.id==='residential'?`<span class="hero-category-art" aria-hidden="true"><img src="${category.id==='vps'?'/categories/vps-datacenter.png':category.id==='proxy'?'/categories/proxy-logo-navy.png':'/assets/residential-proxies-banner-v3.svg?v=20261107'}" alt="" decoding="async"></span>`:'';
+        const categoryArt=category.id==='used-keys'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/used-keys-banner-optimized.webp" alt="" loading="lazy" decoding="async"></span>':category.id==='demo-keys'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/demo-keys-banner-optimized.webp" alt="" loading="lazy" decoding="async"></span>':category.id==='rental-software'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/rental-software-banner-optimized.webp" alt="" loading="lazy" decoding="async"></span>':category.id==='software'?'<span class="hero-category-art" aria-hidden="true"><img src="/categories/software-laptop-optimized.webp" alt="" loading="lazy" decoding="async"></span>':category.id==='vps'||category.id==='proxy'||category.id==='residential'?`<span class="hero-category-art" aria-hidden="true"><img src="${category.id==='vps'?'/categories/vps-datacenter-optimized.webp':category.id==='proxy'?'/categories/proxy-logo-navy-optimized.webp':'/assets/residential-proxies-banner-v3.svg?v=20261107'}" alt="" loading="lazy" decoding="async"></span>`:'';
         const special=category.id==='used-keys'||category.id==='rental-software'||category.id==='demo-keys';
         const tone=category.id==='used-keys'||category.id==='rental-software'||category.id==='demo-keys'?'software':category.id;
         return `<button class="hero-category" data-card-tone="${tone}" type="button" ${special?`data-collection="${category.id}"`:`data-hero-category="${category.id}"`}>${categoryArt}<span class="hero-category-icon">${category.icon}</span><span class="hero-category-copy"><strong class="title-premium">${category.title}</strong><small class="badge-premium" ${category.id==='used-keys'?'data-used-keys-count':''}>${countLabel}</small></span><span class="hero-category-arrow" aria-hidden="true">↗</span></button>`;
@@ -1519,7 +1520,7 @@
         const productCount = state.products.filter(product => normalizeCategory(product.category) === normalizeCategory(category.id)).length;
         const countLabel = categoryCountLabel(category,productCount,false);
         const countBadge = state.productsError&&!['used-keys','rental-software','demo-keys'].includes(category.id) ? '' : `<span class="count badge-premium" ${category.id==='used-keys'?'data-used-keys-count':''}>${countLabel}</span>`;
-        const bannerImage = category.id === 'used-keys' ? '/categories/used-keys-banner.png' : category.id === 'demo-keys' ? '/categories/demo-keys-banner.png' : category.id === 'rental-software' ? '/categories/rental-software-banner.png' : category.id === 'vps' ? '/categories/vps-datacenter.png' : category.id === 'residential' ? '/assets/residential-proxies-banner-v3.svg?v=20261107' : category.id === 'proxy' ? '/categories/proxy-logo-navy.png' : category.id === 'software' ? '/categories/software-laptop-8k.webp' : '';
+        const bannerImage = category.id === 'used-keys' ? '/categories/used-keys-banner-optimized.webp' : category.id === 'demo-keys' ? '/categories/demo-keys-banner-optimized.webp' : category.id === 'rental-software' ? '/categories/rental-software-banner-optimized.webp' : category.id === 'vps' ? '/categories/vps-datacenter-optimized.webp' : category.id === 'residential' ? '/assets/residential-proxies-banner-v3.svg?v=20261107' : category.id === 'proxy' ? '/categories/proxy-logo-navy-optimized.webp' : category.id === 'software' ? '/categories/software-laptop-optimized.webp' : '';
         const icon=categoryBannerIcons[category.id]||categoryBannerIcons['used-keys'];
         const special=category.id==='used-keys'||category.id==='rental-software'||category.id==='demo-keys';
         const tone=category.id==='used-keys'||category.id==='rental-software'||category.id==='demo-keys'?'software':category.id;
@@ -1558,7 +1559,7 @@
         const productAvailable=item.product_in_stock!==false;
         const validity=Number(item.validity_days)>0?`<p class="desc-premium">${Number(item.validity_days)} days demo</p>`:'<p class="desc-premium">Demo key</p>';
         const paidProductLink=Number(item.price)>0?`<button class="back" type="button" data-buy-demo-product="${escapeHtml(item.product_id)}" ${productAvailable?'':'disabled'}>${productAvailable?'Paid key kharido':'Out of stock'}</button>`:'';
-        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">DEMO KEY</span>${available?'':'<span class="used-key-badge">OUT OF STOCK</span>'}<h3 class="title-premium">${escapeHtml(item.software_name)}</h3>${validity}<div class="product-foot"><div><strong>Free</strong></div><button class="buy" type="button" data-claim-demo="${escapeHtml(item.product_id)}" ${available?'':'disabled'}>${available?'Free Demo Key':'Out of stock'}</button></div>${paidProductLink}</article>`;
+        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">DEMO KEY</span>${available?'':'<span class="used-key-badge">OUT OF STOCK</span>'}<h3 class="title-premium">${escapeHtml(item.software_name)}</h3>${validity}<div class="product-foot"><div><strong>Free</strong></div><button class="buy" type="button" data-claim-demo="${escapeHtml(item.product_id)}" ${available?'':'disabled'}>${available?'Free Demo Key':'Out of stock'}</button></div><p class="desc-premium" data-demo-claim-status role="status" aria-live="polite"></p>${paidProductLink}</article>`;
       }).join(''):'<div class="empty">No demo keys are available right now.</div>';
       revealPage(grid);
     }
@@ -1947,7 +1948,7 @@
         const available=Number(item.available_count)||0;
         const inStock=item.in_stock!==false;
         const canRent=inStock&&available>0;
-        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${!inStock?'Out of stock':available?'Available':'Currently unavailable'}</p><div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="used-key-original">for 1 day</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':canRent?'Rent for 1 day':'Unavailable'}</button></div></article>`;
+        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${!inStock?'Out of stock':available?'Available':'Currently unavailable'}</p><div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="rental-duration">1 day rental only</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':canRent?'Rent for 1 day':'Unavailable'}</button></div></article>`;
       }).join(''):'<div class="empty">No rental software is available right now.</div>';
       revealPage(grid);
     }
@@ -2025,27 +2026,62 @@
     }
 
     async function claimDemoKey(productId,button){
-      if(!state.user){
-        if(state.guestMode){
-          const item=state.demoKeys.find(product=>String(product.product_id)===String(productId));
-          if(!item){showNotice('This demo key is no longer available.');return}
-          openGuestCheckout('demo',item);
+      const card=button?.closest('.product');
+      const status=card?.querySelector('[data-demo-claim-status]');
+      const setStatus=message=>{if(status?.isConnected)status.textContent=message};
+      const originalLabel=button?.textContent;
+      if(button){button.disabled=true;button.textContent='Please wait…'}
+      try{
+        if(!state.client)throw new Error('Demo claims are unavailable right now. Please refresh and try again.');
+        if(!state.authInitialized&&state.authReadyPromise){
+          setStatus('Checking sign-in…');
+          await state.authReadyPromise;
+        }
+        if(!state.user){
+          if(state.guestMode){
+            const item=state.demoKeys.find(product=>String(product.product_id)===String(productId));
+            if(!item)throw new Error('This demo key is no longer available.');
+            setStatus('Opening guest claim form…');
+            openGuestCheckout('demo',item);
+            return;
+          }
+          sessionStorage.setItem('pending-demo-product',String(productId));
+          setStatus('Sign in with Google using a Gmail account to continue.');
+          openAuthPage('signin','demo');
+          if($('auth-page').classList.contains('hidden')){
+            showNotice('Sign-in is loading. Please wait a moment, then try the Free Demo Key button again.');
+          }
           return;
         }
-        sessionStorage.setItem('pending-demo-product',String(productId));
-        openAuthPage('signin','demo');
-        return;
-      }
-      if(button)button.disabled=true;
-      try{
+        setStatus('Claiming your demo key…');
         const {data,error}=await state.client.rpc('claim_demo_key',{p_product_id:Number(productId)});
         if(error)throw error;
         if(!data?.ok)throw new Error(data?.message||'Could not claim this demo key.');
-        await refreshMyOrders();
-        showNotice('Demo key added to My Orders.');
-        await refreshDemoKeys();
-      }catch(error){showNotice(error.message||'Could not claim this demo key.')}
-      finally{if(button?.isConnected)button.disabled=false}
+        if(typeof data.license_key!=='string'||!data.license_key.trim()){
+          throw new Error('The demo was claimed, but its key was not returned. Open My Orders or contact support.');
+        }
+        let ordersWarning='';
+        try{await refreshMyOrders()}
+        catch(error){
+          console.error('Demo key was claimed, but My Orders could not be refreshed:',error);
+          ordersWarning='The demo key was claimed, but My Orders could not refresh. You can still save the key shown here.';
+        }
+        try{await refreshDemoKeys()}
+        catch(error){console.error('Demo key was claimed, but the demo list could not refresh:',error)}
+        const downloadLink=safeHttpUrl(data.download_link);
+        $('modal-title').textContent='Your demo key is ready';
+        $('wallet-dialog').classList.add('checkout-dialog');
+        openModal();
+        $('modal-body').innerHTML=`<div class="checkout-product"><strong>${escapeHtml(data.software_name||'Demo key')}</strong><p class="checkout-note">Demo key added to My Orders.</p><div class="orders-key-box"><span class="key-value">${escapeHtml(data.license_key)}</span></div>${Number(data.validity_days)>0?`<p class="checkout-note">${Number(data.validity_days)} days demo</p>`:''}${downloadLink?`<a class="delivery-link" href="${escapeHtml(downloadLink)}" target="_blank" rel="noopener noreferrer">Download ${escapeHtml(data.software_name||'software')}</a>`:''}${ordersWarning?`<p class="modal-error" role="status">${escapeHtml(ordersWarning)}</p>`:''}<button class="modal-primary" id="demo-claim-orders" type="button">Open My Orders</button></div>`;
+        $('demo-claim-orders').addEventListener('click',()=>{closeModal();openOrdersPanel()});
+      }catch(error){
+        const message=error.message||'Could not claim this demo key.';
+        console.error('Could not claim Demo Key:',error);
+        setStatus(message);
+        showNotice(message);
+      }finally{
+        if(button?.isConnected){button.disabled=false;button.textContent=originalLabel||'Free Demo Key'}
+      }
     }
 
     const softwarePlanCatalog=[

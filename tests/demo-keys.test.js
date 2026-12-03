@@ -19,12 +19,16 @@ test('customers can claim a Google Gmail demo and view it with the software down
   assert.match(homepage, /Paid key kharido/);
   assert.match(homepage, /rpc\('claim_demo_key'/);
   assert.match(homepage, /rpc\('my_demo_keys'\)/);
+  assert.match(homepage, /data-demo-claim-status role="status" aria-live="polite"/);
+  assert.match(homepage, /Your demo key is ready/);
+  assert.match(homepage, /typeof data\.license_key!=='string'/);
   assert.match(homepage, /download_link:item\.download_link/);
   assert.match(homepage, /demo_validity_days:item\.validity_days/);
 });
 
 test('demo claim click opens sign-in or resumes the guest demo flow with visible errors', () => {
-  assert.match(homepage, /sessionStorage\.setItem\('pending-demo-product',String\(productId\)\);\s*openAuthPage\('signin','demo'\)/);
+  assert.match(homepage, /sessionStorage\.setItem\('pending-demo-product',String\(productId\)\)/);
+  assert.match(homepage, /openAuthPage\('signin','demo'\)/);
   assert.match(homepage, /if\(intent==='demo'\)\$\('auth-subtitle'\)\.textContent=.*Gmail account to claim this demo/);
   assert.match(homepage, /const pendingDemoProductId=resumeDemo\?sessionStorage\.getItem\('pending-demo-product'\):''/);
   assert.match(homepage, /if\(pendingDemoProductId\)\{[\s\S]*?openGuestCheckout\('demo',demo\)/);
