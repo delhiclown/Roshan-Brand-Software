@@ -109,7 +109,7 @@ test('rental count labels hide available IDs while out of stock and show zero-ke
   const outOfStock = {in_stock: false, available_count: 4, active_count: 2};
   assert.equal(context.adminLabel(stocked), '4 available · 2 rented');
   assert.equal(context.adminLabel(outOfStock), 'Out of stock · 2 rented');
-  assert.equal(context.customerLabel(stocked), '4 available · 2 rented');
+  assert.equal(context.customerLabel(stocked), '4 available');
   assert.equal(context.customerLabel(outOfStock), 'Out of stock');
   assert.equal(context.noKeys(empty), true);
   assert.equal(context.noKeys(outOfStock), false);

@@ -43,10 +43,19 @@ test('demo claim click opens sign-in or resumes the guest demo flow with visible
 test('rental flow uses exact server amount, UTR verification and admin-only account assignment', () => {
   assert.match(homepage, /id="rental-software-view"/);
   assert.match(homepage, /collectionRpc\('list_available_rental_products'\)/);
-  assert.match(homepage, /rpc\('create_rental_order'/);
-  assert.match(homepage, /am:amount\.toFixed\(2\)/);
-  assert.match(homepage, /rpc\('submit_rental_payment_utr'/);
+  assert.match(homepage, /const canRent=inStock;/);
+  assert.doesNotMatch(homepage, /const canRent=inStock&&available>0/);
+  assert.match(homepage, /0 keys added/);
+  assert.match(homepage, /const resumeRental=state\.authIntent==='rental'/);
+  assert.match(homepage, /const pendingRentalProductId=resumeRental\?sessionStorage\.getItem\('pending-rental-product'\):''/);
+  assert.match(homepage, /if\(pendingRentalProductId\)\{[\s\S]*?openGuestCheckout\('rental'/);
+  assert.match(homepage, /prepare_rental_payment_order/);
+  assert.match(homepage, /purchase_rental_with_wallet/);
+  assert.match(homepage, /checkout\.rental\s*\?state\.client\.rpc\('submit_rental_payment_utr'/);
+  assert.match(homepage, /rental payment order has expired\. UTR submission is closed/);
   assert.match(homepage, /rpc\('my_rental_orders'\)/);
+  assert.match(homepage, /delivery_text:rentalKeyName\(item\.access_details\)/);
+  assert.match(homepage, /submitUpiProductPayment/);
   assert.match(adminHtml, /id="rental-panel"/);
   assert.match(adminHtml, /rpc\('admin_save_rental_product'/);
   assert.match(adminHtml, /rpc\('admin_add_rental_accounts'/);

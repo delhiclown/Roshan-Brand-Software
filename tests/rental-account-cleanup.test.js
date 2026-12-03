@@ -104,7 +104,7 @@ test('rental inventory accepts key names only and customer delivery omits legacy
 
   assert.match(homepage, /function rentalKeyName\(accessDetails\)/);
   assert.match(homepage, /rentalKeyName\(item\.access_details\)/);
-  assert.match(homepage, /RENTAL KEY NAME -/);
+  assert.match(homepage, /KEY NAME - /);
   const keyNameFunction = homepage.match(/function rentalKeyName\(accessDetails\)\{[\s\S]*?\n    \}/)?.[0];
   assert.ok(keyNameFunction);
   const browserContext = vm.createContext({});

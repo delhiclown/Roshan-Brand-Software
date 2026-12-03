@@ -1588,9 +1588,11 @@
     function continueAsGuest(){
       const resumeProduct=state.authIntent==='product';
       const resumeDemo=state.authIntent==='demo';
+      const resumeRental=state.authIntent==='rental';
       const pendingProductId=resumeProduct?sessionStorage.getItem('wallet_pending_product'):'';
       const pendingSoftwarePlan=resumeProduct?sessionStorage.getItem('wallet_pending_software_plan'):'';
       const pendingDemoProductId=resumeDemo?sessionStorage.getItem('pending-demo-product'):'';
+      const pendingRentalProductId=resumeRental?sessionStorage.getItem('pending-rental-product'):'';
       state.guestMode=true;
       closeAuthPage();
       if(pendingDemoProductId){
@@ -1600,6 +1602,15 @@
           return;
         }
         openGuestCheckout('demo',demo);
+        return;
+      }
+      if(pendingRentalProductId){
+        const rental=state.rentalProducts.find(item=>String(item.product_id)===pendingRentalProductId);
+        if(!rental||rental.in_stock===false){
+          showGuestCheckoutError(new Error('This rental is no longer available.'));
+          return;
+        }
+        openGuestCheckout('rental',{...rental,id:rental.product_id,name:rental.software_name});
         return;
       }
       if(pendingProductId){
@@ -1910,22 +1921,15 @@
       if($('wallet-modal').classList.contains('open'))renderGuestOrderStatus();
     }
 
-    function rentalKeyName(accessDetails){
-      const lines=String(accessDetails??'').split(/\r?\n/);
-      const labeledName=lines.find(line=>/^\s*(?:Username|Rental key name)\s*:/i.test(line));
-      if(labeledName)return labeledName.replace(/^\s*(?:Username|Rental key name)\s*:\s*/i,'').trim();
-      return lines.filter(line=>!/^\s*Password\s*:/i.test(line)).join('\n').trim();
-    }
     function renderGuestOrderStatus(){
       const guestOrder=state.activeGuestOrder;
       const order=guestOrder?.order;
       const statusNode=$('guest-order-status');
       if(!order||!statusNode)return;
       if(order.status==='completed'){
-        const rentalKey=rentalKeyName(order.rental_access);
         const details=[
           order.license_key?['Key / account',order.license_key]:null,
-          rentalKey?['Rental key name',rentalKey]:null,
+          order.rental_access?['Rental access',order.rental_access]:null,
           order.vps_ip?['IP address',`${order.vps_ip}:${order.vps_port||''}`]:null,
           order.vps_username?['Username',order.vps_username]:null,
           order.vps_password?['Password',order.vps_password]:null,
@@ -1952,14 +1956,13 @@
     }
 
     function rentalAvailabilityLabel(item){
-      if(item.in_stock===false)return 'Out of stock';
-      const availableCount=Math.max(0,Number(item.available_count)||0);
-      const activeCount=Math.max(0,Number(item.active_count)||0);
-      return `${availableCount} available${activeCount?` · ${activeCount} rented`:''}`;
+      const available=Math.max(0,Number(item.available_count)||0);
+      const active=Math.max(0,Number(item.active_count)||0);
+      return item.in_stock===false?'Out of stock':available?`${available} available`:active?`0 available · ${active} rented`:'0 available';
     }
 
     function rentalHasNoKeys(item){
-      return item.in_stock!==false
+      return item.in_stock!==false&&Number.isFinite(Number(item.active_count))
         &&(Number(item.available_count)||0)+(Number(item.active_count)||0)===0;
     }
 
@@ -1971,21 +1974,22 @@
       }
       grid.innerHTML=state.rentalProducts.length?state.rentalProducts.map(item=>{
         const image=safeHttpUrl(item.image_url)||USED_KEY_FALLBACK_IMAGE;
+        const available=Number(item.available_count)||0;
+        const active=Number(item.active_count)||0;
         const inStock=item.in_stock!==false;
         const canRent=inStock;
         const availabilityLabel=rentalAvailabilityLabel(item);
         const noKeysNote=rentalHasNoKeys(item)?'<small class="rental-duration">0 keys added</small>':'';
-        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${escapeHtml(availabilityLabel)}</p>${noKeysNote}<div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="rental-duration">1 day rental only</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':canRent?'Rent for 1 day':'Unavailable'}</button></div></article>`;
+        return `<article class="product" data-card-tone="software"><div class="product-image-wrap"><img class="product-image" src="${escapeHtml(image)}" alt="${escapeHtml(item.software_name)}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='${USED_KEY_FALLBACK_IMAGE}'"></div><span class="used-key-badge">1 DAY RENTAL</span><h3 class="title-premium">${escapeHtml(item.software_name)}</h3><p class="desc-premium">${escapeHtml(availabilityLabel)}</p>${noKeysNote}<div class="product-foot"><div><strong>₹${money(item.daily_rate)}</strong><small class="rental-duration">1 day rental only</small></div><button class="buy" type="button" data-rent-product="${escapeHtml(item.product_id)}" ${canRent?'':'disabled'}>${!inStock?'Out of stock':'Rent for 1 day'}</button></div></article>`;
       }).join(''):'<div class="empty">No rental software is available right now.</div>';
       revealPage(grid);
     }
 
     async function refreshRentalProducts(){
       if(!state.client)return;
-      const showLoading=state.rentalProductsLoading||state.rentalProductsError!==null;
-      if(showLoading)state.rentalProductsLoading=true;
+      state.rentalProductsLoading=true;
       state.rentalProductsError=null;
-      if(showLoading)renderCategories();
+      renderCategories();
       const {data,error}=await collectionRpc('list_available_rental_products');
       if(error)throw error;
       state.rentalProducts=Array.isArray(data)?data:[];
@@ -2014,43 +2018,20 @@
         openAuthPage('signin','rental');
         return;
       }
-      if(state.settings.enable_upi_qr!==true||!String(state.settings.upi_id||'').trim()||!String(state.settings.upi_payee_name||'').trim()){
-        showNotice('Rental UPI QR payment is unavailable right now. Please contact the store admin.');
-        return;
-      }
-      const {data,error}=await state.client.rpc('create_rental_order',{p_product_id:Number(productId)});
-      if(error)throw error;
-      if(!data?.ok)throw new Error(data?.message||'This rental is no longer available.');
-      const amount=Number(data.amount);
-      if(!Number.isFinite(amount)||amount<=0)throw new Error('The server returned an invalid rental amount.');
-      const params=new URLSearchParams({
-        pa:String(state.settings.upi_id).trim(),pn:String(state.settings.upi_payee_name).trim(),
-        am:amount.toFixed(2),cu:'INR',tn:`${getDisplaySiteTitle()} Rental ${data.order_id}`
-      });
-      $('wallet-dialog').classList.add('checkout-dialog');
-      $('modal-title').textContent='Pay for 1 day rental';
+      const item=state.rentalProducts.find(product=>String(product.product_id)===String(productId));
+      if(!item)throw new Error('This rental is no longer available.');
+      await refreshWalletBalance();
+      const methods=availableCheckoutMethods();
+      if(!methods.length)throw new Error('No rental payment methods are currently available. Please contact the store admin.');
+      const product={id:Number(item.product_id),name:item.software_name,price:Number(item.daily_rate)};
+      if(!Number.isFinite(product.price)||product.price<=0)throw new Error('The server returned an invalid rental amount.');
+      state.checkout={
+        rental:true,rentalProductId:product.id,product,
+        method:checkoutDefaultMethod(methods,state.balance,product.price,isCheckoutMobile()),
+        coupon:null,utr:'',paymentError:''
+      };
       openModal();
-      $('modal-body').innerHTML=`<div class="checkout-product"><strong>${escapeHtml(data.product_name)} · 1 day</strong><div class="checkout-amounts"><span>Exact amount</span><strong>₹${money(amount)}</strong></div></div><p class="checkout-note">Scan this exact-amount QR, then enter the 12-digit UTR. Your rental ID is assigned after admin payment verification.</p><div class="qr-box" id="rental-payment-qr" aria-label="Rental payment QR code"></div><label class="checkout-utr-label" for="rental-payment-utr">UTR / Transaction ID (12 digits)</label><input class="checkout-utr" id="rental-payment-utr" inputmode="numeric" autocomplete="off" maxlength="12" placeholder="Enter 12-digit UTR"><div class="modal-error" id="rental-payment-error"></div><button class="modal-primary" id="rental-payment-submit" type="button">Paid</button>`;
-      if(window.QRCode)new QRCode($('rental-payment-qr'),{text:`upi://pay?${params.toString()}`,width:230,height:230,colorDark:'#060b17',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M});
-      $('rental-payment-utr').addEventListener('input',event=>{event.currentTarget.value=event.currentTarget.value.replace(/\D/g,'').slice(0,12)});
-      $('rental-payment-submit').addEventListener('click',()=>submitRentalPayment(data.order_id));
-    }
-
-    async function submitRentalPayment(orderId){
-      const utr=$('rental-payment-utr').value.trim();
-      if(!/^\d{12}$/.test(utr)){$('rental-payment-error').textContent='Enter the 12-digit UTR / transaction ID.';return}
-      const button=$('rental-payment-submit');
-      button.disabled=true;
-      try{
-        const {data,error}=await state.client.rpc('submit_rental_payment_utr',{p_order_id:Number(orderId),p_utr:utr});
-        if(error)throw error;
-        if(!data?.ok)throw new Error(data?.message||'Could not submit the rental UTR.');
-        if(data.status==='new'&&data.order_id)void notifyOrderRequest(data.order_id);
-        await refreshMyOrders();
-        $('modal-title').textContent='Rental payment submitted';
-        $('modal-body').innerHTML=`<p class="modal-note">Order #${escapeHtml(data.order_id)} is waiting for payment verification. The one-day rental ID will appear in My Orders after admin approval.</p><button class="modal-primary" id="rental-orders-open" type="button">Open My Orders</button>`;
-        $('rental-orders-open').addEventListener('click',()=>{closeModal();openOrdersPanel()});
-      }catch(error){$('rental-payment-error').textContent=error.message||'Could not submit the rental UTR.';button.disabled=false}
+      renderCheckout();
     }
 
     async function claimDemoKey(productId,button){
@@ -3164,6 +3145,15 @@
       return order.payment_status==='paid'||['unpaid','pending_payment','new','pending_verification','utr_submitted','completed','delivered','rejected','expired'].includes(order.status);
     }
 
+    function rentalKeyName(accessDetails){
+      const lines=String(accessDetails||'').split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+      const labeledKey=lines.find(line=>/^(?:rental\s+)?key\s+name\s*[:=-]/i.test(line));
+      if(labeledKey)return labeledKey.replace(/^(?:rental\s+)?key\s+name\s*[:=-]\s*/i,'').trim();
+      const username=lines.find(line=>/^(?:user)?name\s*[:=-]/i.test(line));
+      if(username)return username.replace(/^(?:user)?name\s*[:=-]\s*/i,'').trim();
+      return lines.find(line=>!/^password\s*[:=-]/i.test(line))||'';
+    }
+
     function renderOrdersTrigger(){
       const hasProcessingOrder=Boolean(state.myOrders?.some(order=>isCustomerVisibleOrder(order)&&['pending','new','utr_submitted','pending_verification','completed'].includes(order.status)));
       return `<button class="orders-trigger" data-card-tone="lime" id="orders-trigger" type="button" aria-label="My Orders" title="My Orders" aria-expanded="${state.ordersPanelOpen}"><span class="orders-icon-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5M12 22V12"/></svg>${hasProcessingOrder?'<span class="orders-dot" aria-label="Processing orders"></span>':''}</span><span class="orders-trigger-label">My Orders</span></button>`;
@@ -3194,6 +3184,7 @@
         const link=delivered?safeHttpUrl(order.download_link||order.delivery_link):'';
         const licenseKey=String(order.license_key??'');
         const offerDetails=state.myOfferOrders.find(item=>String(item.order_id)===String(order.id));
+        const deliveryText=order.is_rental?rentalKeyName(order.delivery_text):String(order.delivery_text||'');
         const orderInfo=order.is_demo_key?`<p>Demo key · ${escapeHtml(order.software_name)}</p>`:`<p>Order #${escapeHtml(order.id)} · ${escapeHtml(order.product_type||'Product')} · Quantity ${Number(order.quantity)||1}${order.software_plan_label?` · ${escapeHtml(order.software_plan_label)}`:''}${offerDetails?` · ${escapeHtml(offerDetails.offer_title||'Offer')} · ${Number(offerDetails.offer_free_quantity)||0} free item(s)`:''}${order.is_offer_free?' · Free offer item':''}</p>`;
         const vpsOrder=order.product_type==='vps'||order.product_type==='windows-vps';
         const delivery=delivered
@@ -3201,7 +3192,7 @@
             ? `<p>IP:Port: <strong>${escapeHtml(order.vps_ip||'')}:${escapeHtml(order.vps_port||'')}</strong></p><p>Username: <strong>${escapeHtml(order.vps_username||'')}</strong></p><p>Password: <strong data-vps-password="${escapeHtml(order.id)}">••••••••</strong> <button class="orders-copy" type="button" data-show-vps-password="${escapeHtml(order.id)}">Show</button> <button class="orders-copy" type="button" data-copy-vps-password="${escapeHtml(order.id)}">Copy</button></p><p>Storage: ${escapeHtml(order.vps_storage_gb||'')} GB</p>`
             : `<p>Software: <strong>${escapeHtml(order.software_name||order.product_name)}</strong></p>${order.is_demo_key&&Number(order.demo_validity_days)>0?`<p>${Number(order.demo_validity_days)} days demo</p>`:''}${order.is_demo_key?renderDemoPanelCredentials(order.panel_username,order.panel_password):''}${licenseKey?`<div class="orders-key-box"><span class="key-label">${offerDetails?'LICENSE KEYS - ':'KEY NAME - '}</span><span class="key-value">${escapeHtml(licenseKey)}</span><button class="orders-copy orders-copy-key" type="button" data-copy-license="${escapeHtml(order.id)}" data-copy-kind="key" data-copy-value="${escapeHtml(licenseKey)}" aria-live="polite">Copy ${offerDetails?'Keys':'Key'}</button></div>`:''}${link?`<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Download ${escapeHtml(order.software_name||order.product_name)}</a>`:''}`}
             ${order.is_rental&&order.rental_active===false?'<p>Rental period ended.</p>':''}
-            ${order.is_rental&&order.rental_expires_at?`<p>Rental access until ${escapeHtml(formatDate(order.rental_expires_at))}</p>`:''}${order.delivery_note?`<p>${escapeHtml(order.delivery_note)}</p>`:''}${order.is_rental&&order.delivery_text?`<div class="orders-key-box"><span class="key-label">RENTAL KEY NAME - </span><span class="key-value">${escapeHtml(order.delivery_text)}</span></div>`:order.delivery_text?`<pre>${escapeHtml(order.delivery_text)}</pre>`:''}`
+            ${order.is_rental&&order.rental_expires_at?`<p>Rental access until ${escapeHtml(formatDate(order.rental_expires_at))}</p>`:''}${order.delivery_note?`<p>${escapeHtml(order.delivery_note)}</p>`:''}${deliveryText?(order.is_rental?`<div class="orders-key-box"><span class="key-label">KEY NAME - </span><span class="key-value">${escapeHtml(deliveryText)}</span></div>`:`<pre>${escapeHtml(deliveryText)}</pre>`):''}`
           : `${orderInfo}<p class="${order.payment_method&&order.payment_method!=='wallet'&&order.payment_status==='pending'?'orders-utr-submitted':''}">${order.payment_method&&order.payment_method!=='wallet'&&order.payment_status==='pending'?'Your UTR has been submitted. Please wait for verification.':order.late_payment?'Payment verification is pending.':order.status==='pending_payment'||order.status==='unpaid'?'Payment is due. Resume checkout to submit your UTR.':order.status==='expired'?'Payment time expired. If you already paid, submit your UTR for manual review.':order.status==='pending_verification'||order.status==='new'?'Payment verification pending.':status.label==='Processing'?'Your order is being processed.':`This order was ${status.label.toLowerCase()}.`}</p>${order.payment_method&&order.payment_method!=='wallet'?`<p>Payment: ${escapeHtml(order.payment_method==='upi_qr'?'Scan QR (UPI)':'UPI app')} · ₹${money(order.price)}</p>`:''}${order.coupon_code?`<p>Coupon ${escapeHtml(order.coupon_code)} · ${escapeHtml(order.discount_percent)}% off · Original ₹${money(order.original_price)} · Final ₹${money(order.price)}</p>`:''}${order.reject_reason?`<p>Reason: ${escapeHtml(order.reject_reason)}</p>`:''}${!order.is_guest_order&&['pending_payment','unpaid','expired'].includes(order.status)&&order.payment_method!=='wallet'&&!order.offer_claim_id?`<button class="orders-pay-button" type="button" data-resume-payment="${escapeHtml(order.id)}">Submit UTR / Resume Payment</button>`:''}${order.status==='rejected'&&order.payment_method!=='wallet'&&!order.is_guest_order?`<form class="orders-resubmit-form" data-resubmit-form="${escapeHtml(order.id)}"><label for="resubmit-utr-${escapeHtml(order.id)}">Submit a new 12-digit UTR</label><input id="resubmit-utr-${escapeHtml(order.id)}" data-resubmit-utr="${escapeHtml(order.id)}" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]{12}" required><button class="orders-pay-button" type="submit">Resubmit UTR</button><p class="modal-error" data-resubmit-error="${escapeHtml(order.id)}" aria-live="polite"></p></form>`:''}${order.status==='pending_payment'&&order.offer_claim_id?`<button class="orders-pay-button" type="button" data-pay-offer-order="${escapeHtml(order.id)}">Pay now</button><button class="orders-delete-button" type="button" data-delete-offer-order="${escapeHtml(order.id)}">Delete unpaid order</button>`:''}`;
         const itemName=order.is_offer_free?`Free · ${order.product_name}`:order.product_name;
         return `<article class="orders-item"><button class="orders-item-trigger" type="button" data-orders-item="${escapeHtml(order.id)}" aria-expanded="false"><span class="orders-item-main"><strong>${escapeHtml(order.is_demo_key?'Demo · '+order.product_name:order.is_rental?'Rental · '+order.product_name:itemName)}</strong><small>${order.is_demo_key?'Free demo key · ':`${Number(order.quantity)||1} item(s) · ₹${money(order.price)} · `}${formatDate(order.created_at)}</small></span><span class="orders-status ${status.className}">${status.label}</span></button><div class="orders-item-detail hidden" data-orders-detail="${escapeHtml(order.id)}">${delivery}</div></article>`;
@@ -3945,10 +3936,7 @@
         }
         await refreshMyCoupons();
         state.ordersChannel=state.client.channel(`customer-orders-${state.user.id}`)
-          .on('postgres_changes',{event:'*',schema:'public',table:'orders',filter:`user_id=eq.${state.user.id}`},()=>{
-            void refreshMyOrders();
-            void refreshRentalProducts().catch(handleRentalProductsLoadError);
-          })
+          .on('postgres_changes',{event:'*',schema:'public',table:'orders',filter:`user_id=eq.${state.user.id}`},()=>refreshMyOrders())
           .subscribe();
       }else{
         state.balance=0;
@@ -4216,7 +4204,7 @@
           const rentalOrders=(Array.isArray(rentalOrdersResult.data)?rentalOrdersResult.data:[]).map(item=>({
             id:item.order_id,product_name:item.product_name,product_type:'rental',status:item.status,
             payment_status:item.payment_status,payment_method:'upi_qr',price:item.amount,
-            created_at:item.created_at,delivery_text:rentalKeyName(item.access_details),
+            created_at:item.created_at,delivery_text:item.access_details,
             rental_expires_at:item.rental_expires_at,rental_active:item.rental_active,is_rental:true
           }));
           const paidOrders=(Array.isArray(ordersResult.data)?ordersResult.data:[]).filter(order=>order.product_type!=='rental');
@@ -4227,7 +4215,7 @@
             const delivered=['delivered','completed'].includes(order.status);
             const link=delivered?safeHttpUrl(order.download_link||order.delivery_link):'';
             const orderType=order.used_key_id?'Used Key':order.product_type||'';
-            const delivery=delivered?`<div class="customer-order-detail">${order.is_demo_key&&Number(order.demo_validity_days)>0?`<p>${Number(order.demo_validity_days)} days demo</p>`:''}${order.is_demo_key?renderDemoPanelCredentials(order.panel_username,order.panel_password):''}${order.is_rental&&order.rental_expires_at?`<p>Rental access until ${escapeHtml(formatDate(order.rental_expires_at))}</p>`:''}${order.is_rental&&order.rental_active===false?'<p>Rental period ended.</p>':''}${order.license_key?`<div class="orders-key-box"><span class="key-label">KEY NAME - </span><span class="key-value">${escapeHtml(order.license_key)}</span><button class="orders-copy orders-copy-key" type="button" data-copy-key="${escapeHtml(order.id)}" data-copy-kind="key" data-copy-value="${escapeHtml(order.license_key)}" aria-live="polite">Copy Key</button></div>`:''}${order.delivery_note?`<p>${escapeHtml(order.delivery_note)}</p>`:''}${order.is_rental&&order.delivery_text?`<div class="orders-key-box"><span class="key-label">RENTAL KEY NAME - </span><span class="key-value">${escapeHtml(order.delivery_text)}</span></div>`:order.delivery_text?`<pre class="customer-delivery-text">${escapeHtml(order.delivery_text)}</pre>`:link?'<p class="modal-note">Your software download is ready.</p>':'<p class="modal-note">No text delivery details.</p>'}${link?`<a class="delivery-link" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Download ${escapeHtml(order.product_name)}</a>`:''}<div class="customer-order-actions">${order.delivery_text?`<button class="back" type="button" data-copy-delivery="${order.id}">Copy delivery</button>`:''}${link?`<button class="back" type="button" data-copy-link="${order.id}">Copy link</button>`:''}</div></div>`:`<div class="customer-order-detail"><small>${orderStatus==='pending'?'Your order is awaiting delivery.':`Order status: ${escapeHtml(orderStatus)}`}</small></div>`;
+            const delivery=delivered?`<div class="customer-order-detail">${order.is_demo_key&&Number(order.demo_validity_days)>0?`<p>${Number(order.demo_validity_days)} days demo</p>`:''}${order.is_demo_key?renderDemoPanelCredentials(order.panel_username,order.panel_password):''}${order.is_rental&&order.rental_expires_at?`<p>Rental access until ${escapeHtml(formatDate(order.rental_expires_at))}</p>`:''}${order.is_rental&&order.rental_active===false?'<p>Rental period ended.</p>':''}${order.license_key?`<div class="orders-key-box"><span class="key-label">KEY NAME - </span><span class="key-value">${escapeHtml(order.license_key)}</span><button class="orders-copy orders-copy-key" type="button" data-copy-key="${escapeHtml(order.id)}" data-copy-kind="key" data-copy-value="${escapeHtml(order.license_key)}" aria-live="polite">Copy Key</button></div>`:''}${order.delivery_note?`<p>${escapeHtml(order.delivery_note)}</p>`:''}${order.delivery_text?`<pre class="customer-delivery-text">${escapeHtml(order.delivery_text)}</pre>`:link?'<p class="modal-note">Your software download is ready.</p>':'<p class="modal-note">No text delivery details.</p>'}${link?`<a class="delivery-link" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">Download ${escapeHtml(order.product_name)}</a>`:''}<div class="customer-order-actions">${order.delivery_text?`<button class="back" type="button" data-copy-delivery="${order.id}">Copy delivery</button>`:''}${link?`<button class="back" type="button" data-copy-link="${order.id}">Copy link</button>`:''}</div></div>`:`<div class="customer-order-detail"><small>${orderStatus==='pending'?'Your order is awaiting delivery.':`Order status: ${escapeHtml(orderStatus)}`}</small></div>`;
             const utrSubmitted=order.payment_method!=='wallet'&&order.payment_status==='pending';
             const detailMessage=utrSubmitted
               ?'Your UTR has been submitted. Please wait for verification.'
@@ -4369,7 +4357,7 @@
         const finalPrice=Number(checkout.paymentOrder.price);
         return {originalPrice,discountAmount:Math.max(0,originalPrice-finalPrice),finalPrice};
       }
-      return checkout.usedKey||!['upi_qr','upi_app'].includes(checkout.method)||!checkout.coupon
+      return checkout.rental||checkout.usedKey||!['upi_qr','upi_app'].includes(checkout.method)||!checkout.coupon
         ? {originalPrice:Number(checkout.product.price),discountAmount:0,finalPrice:Number(checkout.product.price)}
         : getDiscountBreakdown(checkout.product.price,checkout.coupon);
     }
@@ -4432,6 +4420,9 @@
       const serverNow=checkoutServerNow(checkout);
       const remaining=expiry-serverNow;
       if(!Number.isFinite(expiry)||remaining<=0||order.status==='expired'){
+        if(checkout.rental){
+          return `<div class="payment-countdown expired" role="status"><strong>Time is up. This rental payment order has expired.</strong><time>00:00</time></div>${checkout.paymentError?`<p class="modal-error" role="alert">${escapeHtml(checkout.paymentError)}</p>`:''}`;
+        }
         const graceMinutes=Number(checkout.graceMinutes??5); // Server-configured late UTR grace period.
         const graceRemaining=expiry+graceMinutes*60*1000-serverNow;
         return `<div class="payment-countdown expired" data-payment-timer data-payment-expiry="${escapeHtml(order.payment_expires_at)}" data-server-offset="${Number(checkout.serverTimeOffsetMs)||0}" data-grace-minutes="${graceMinutes}" role="status"><strong>Time is up. Generate a new QR to pay.</strong><time>00:00</time></div><p class="payment-grace-note" data-payment-grace-note>${graceRemaining>0?`Grace period: ${formatPaymentCountdown(graceRemaining)} remaining. `:''}Already paid? Submit your UTR for manual review. Support can verify late payments.</p><button class="modal-primary" type="button" data-new-payment ${checkout.preparingPayment?'disabled':''}>${checkout.preparingPayment?'Generating new QR…':'Generate New QR'}</button>`;
@@ -4493,6 +4484,23 @@
       if((checkout.paymentOrder.status==='expired'||!Number.isFinite(expiry)||remaining<=0)&&!checkout.paymentTimerExpired){
         checkout.paymentTimerExpired=true;
         const expiredOrder={...checkout.paymentOrder};
+        if(checkout.rental){
+          checkout.paymentOrder.status='expired';
+          renderCheckout();
+          void checkoutRpcWithTimeout(state.client.rpc('expire_my_payment_order',{
+            p_order_id:Number(expiredOrder.order_id)
+          }),'Rental payment expiry').then(({data,error})=>{
+            if(error)throw error;
+            if(!data?.ok)throw new Error(data?.message||'Could not expire the rental payment order.');
+          }).catch(error=>{
+            console.error('Could not expire the rental payment order:',error);
+            if(state.checkout===checkout){
+              checkout.paymentError='The rental order timed out. UTR submission is disabled.';
+              renderCheckout();
+            }
+          });
+          return;
+        }
         if(!checkout.autoRenewalStarted&&!checkout.paymentSubmitting){
           checkout.autoRenewalStarted=true;
           void startNewCheckoutPayment(checkout,expiredOrder,true);
@@ -4525,9 +4533,15 @@
       checkout.paymentError='';
       renderCheckout();
       try{
-        const orderId=checkout.paymentOrder?.status==='pending_payment'&&existingExpiry>checkoutServerNow(checkout)
+        const orderId=['unpaid','pending_payment'].includes(checkout.paymentOrder?.status)&&existingExpiry>checkoutServerNow(checkout)
           ?checkout.paymentOrder.order_id:null;
-          const paymentRequest=checkout.offer
+          const paymentRequest=checkout.rental
+            ?state.client.rpc('prepare_rental_payment_order',{
+              p_product_id:Number(checkout.rentalProductId),
+              p_payment_method:checkout.method,
+              p_order_id:orderId
+            })
+            :checkout.offer
             ?state.client.rpc('prepare_offer_product_payment',{
               p_order_id:orderId,
               p_offer_id:checkout.offer.id,
@@ -4601,12 +4615,14 @@
           software_plan_mrp:data.software_plan_mrp??null
         };
         checkout.graceMinutes=Number(data.grace_minutes??5);
-        checkout.paymentOrderSignature=checkoutPaymentSignature(checkout);
+        checkout.paymentOrderSignature=checkout.rental?signature:checkoutPaymentSignature(checkout);
         checkout.paymentTimerExpired=false;
         checkout.autoRenewalStarted=false;
-        try{localStorage.setItem(checkout.usedKey
-          ?`pending-used-key:${state.user.id}:${checkout.usedKey.id}`
-          :checkoutStorageKey(state.user.id,checkout),String(data.order_id))}
+        try{
+          if(!checkout.rental)localStorage.setItem(checkout.usedKey
+            ?`pending-used-key:${state.user.id}:${checkout.usedKey.id}`
+            :checkoutStorageKey(state.user.id,checkout),String(data.order_id));
+        }
         catch(error){console.warn('Could not persist the pending payment order in local storage:',error)}
         if(checkout.offer)void refreshMyOrders();
       }catch(error){
@@ -4665,7 +4681,8 @@
       const whatsappLink=whatsappNumber?`https://wa.me/${whatsappNumber}?text=${whatsappMessage}`:'';
       const fallbackOptions=checkout.paymentError?`<div class="checkout-payment-fallback"><strong>Need help?</strong>${whatsappLink?`<a class="btn ghost" href="${whatsappLink}" target="_blank" rel="noopener">Contact on WhatsApp</a>`:''}<label class="checkout-utr-label" for="checkout-payment-screenshot">Upload payment screenshot</label><input id="checkout-payment-screenshot" type="file" accept="image/png,image/jpeg,image/webp"><button class="back" id="checkout-upload-screenshot" type="button">Upload screenshot</button></div>`:'';
       const showSubmittedUtrForm=['pending_verification','utr_submitted'].includes(paymentOrder?.status)||checkout.utrSubmitState==='success'||checkout.utrSubmitState==='already';
-      const utrForm=paymentOrderReady&&(!paymentVerificationPending||showSubmittedUtrForm)?`<div class="checkout-utr-step"><strong>${utrSubmitted?'UTR status':paymentOrderExpired?'Already paid? Submit UTR':'After payment'}</strong><p class="checkout-note">${utrSubmitted?'Your payment details are being reviewed.':paymentOrderExpired?'The QR timer only controls payment details. Support can verify late payments.':'Enter the 12-digit UTR / transaction ID to submit your order for verification.'}</p>${utrSubmitMessage}<label class="checkout-utr-label" for="checkout-utr">UTR / Transaction ID</label><input class="checkout-utr" id="checkout-utr" type="text" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]{12}" placeholder="Enter 12-digit UTR" value="${escapeHtml(checkout.utr||'')}" ${utrSubmitted?'disabled':''}><div class="modal-error" id="checkout-payment-error" aria-live="polite">${escapeHtml(checkout.paymentError||'')}</div><div class="checkout-rate-limit-countdown" id="checkout-rate-limit-countdown" role="timer"></div><button class="modal-primary checkout-submit" id="checkout-submit-payment" type="button" ${(!utrValid||utrRateLimited||checkout.submittingPayment||utrSubmitted)?'disabled':''}>${checkout.submittingPayment?'Submitting...':utrRateLimited?`Try again in ${formatPaymentCountdown(checkout.rateLimitUntilMs-Date.now())}`:'Submit UTR for review'}</button>${fallbackOptions}</div>`:'';
+      const rentalOrderExpired=checkout.rental&&paymentOrderExpired;
+      const utrForm=paymentOrderReady&&(!paymentVerificationPending||showSubmittedUtrForm)&&!rentalOrderExpired?`<div class="checkout-utr-step"><strong>${utrSubmitted?'UTR status':paymentOrderExpired?'Already paid? Submit UTR':'After payment'}</strong><p class="checkout-note">${utrSubmitted?'Your payment details are being reviewed.':paymentOrderExpired?'The QR timer only controls payment details. Support can verify late payments.':'Enter the 12-digit UTR / transaction ID to submit your order for verification.'}</p>${utrSubmitMessage}<label class="checkout-utr-label" for="checkout-utr">UTR / Transaction ID</label><input class="checkout-utr" id="checkout-utr" type="text" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]{12}" placeholder="Enter 12-digit UTR" value="${escapeHtml(checkout.utr||'')}" ${utrSubmitted?'disabled':''}><div class="modal-error" id="checkout-payment-error" aria-live="polite">${escapeHtml(checkout.paymentError||'')}</div><div class="checkout-rate-limit-countdown" id="checkout-rate-limit-countdown" role="timer"></div><button class="modal-primary checkout-submit" id="checkout-submit-payment" type="button" ${(!utrValid||utrRateLimited||checkout.submittingPayment||utrSubmitted||paymentOrderExpired)?'disabled':''}>${checkout.submittingPayment?'Submitting...':utrRateLimited?`Try again in ${formatPaymentCountdown(checkout.rateLimitUntilMs-Date.now())}`:'Submit UTR for review'}</button>${fallbackOptions}</div>`:'';
       const latePaymentForms=(checkout.latePaymentOrders||[]).map(order=>{
         const orderRateLimited=Number(checkout.rateLimitUntilByOrder?.[order.order_id]||0)>Date.now();
         return `<div class="checkout-utr-step"><strong>Already paid? Submit details for expired Order #${escapeHtml(order.order_id)}</strong><p class="checkout-note">Support can verify a late payment for ₹${money(order.price)}.</p><div class="checkout-note" data-late-grace data-late-expiry="${escapeHtml(order.payment_expires_at||'')}"></div><label class="checkout-utr-label" for="late-utr-${escapeHtml(order.order_id)}">UTR / Transaction ID</label><input class="checkout-utr" id="late-utr-${escapeHtml(order.order_id)}" data-late-utr="${escapeHtml(order.order_id)}" type="text" inputmode="numeric" autocomplete="off" maxlength="12" pattern="[0-9]{12}" value="${escapeHtml(order.utr||'')}"><div class="modal-error" id="late-utr-error-${escapeHtml(order.order_id)}" aria-live="polite">${escapeHtml(order.error||'')}</div><div class="checkout-rate-limit-countdown" data-late-countdown="${escapeHtml(order.order_id)}" role="timer"></div><button class="modal-primary checkout-submit" data-submit-late-utr="${escapeHtml(order.order_id)}" type="button" ${order.submitting||orderRateLimited||!/^\\d{12}$/.test(String(order.utr||''))?'disabled':''}>${order.submitting?'Submitting...':orderRateLimited?`Try again in ${formatPaymentCountdown(checkout.rateLimitUntilByOrder[order.order_id]-Date.now())}`:'Submit UTR for late payment review'}</button></div>`;
@@ -4674,7 +4691,7 @@
       let paymentPanel='';
       if(method==='wallet'){
         const canPay=state.balance>=pricing.originalPrice;
-        paymentPanel=`<section class="checkout-panel"><h3>Pay from Wallet</h3><p class="checkout-note">Coupons apply to QR / UPI payments only.</p><div class="wallet-balance"><small>Available wallet balance</small><strong>₹${money(state.balance)}</strong></div>${canPay?`<button class="modal-primary checkout-submit" id="checkout-wallet-pay" type="button">Pay with Wallet · ₹${money(pricing.originalPrice)}</button>`:`<div class="modal-error">Insufficient balance. Add money to your wallet to continue.</div><button class="modal-primary checkout-submit" id="checkout-add-money" type="button">Add money to wallet</button>`}${checkout.paymentOrder?`<p class="checkout-note">UPI order #${escapeHtml(checkout.paymentOrder.order_id)} amount: ₹${money(checkout.paymentOrder.price)}. UTR submitted here will apply to this UPI order.</p>${utrForm}`:''}</section>`;
+        paymentPanel=`<section class="checkout-panel"><h3>Pay from Wallet</h3>${checkout.rental?'':`<p class="checkout-note">Coupons apply to QR / UPI payments only.</p>`}${checkout.paymentError?`<div class="modal-error" role="alert">${escapeHtml(checkout.paymentError)}</div>`:''}<div class="wallet-balance"><small>Available wallet balance</small><strong>₹${money(state.balance)}</strong></div>${canPay?`<button class="modal-primary checkout-submit" id="checkout-wallet-pay" type="button">Pay with Wallet · ₹${money(pricing.originalPrice)}</button>`:`<div class="modal-error">Insufficient balance. Add money to your wallet to continue.</div><button class="modal-primary checkout-submit" id="checkout-add-money" type="button">Add money to wallet</button>`}${checkout.paymentOrder&&!checkout.rental?`<p class="checkout-note">UPI order #${escapeHtml(checkout.paymentOrder.order_id)} amount: ₹${money(checkout.paymentOrder.price)}. UTR submitted here will apply to this UPI order.</p>${utrForm}`:''}</section>`;
       }else if(method==='upi_qr'){
         paymentPanel=`<section class="checkout-panel"><h3>Scan QR (UPI)</h3>${paymentVerificationPending?`<p class="checkout-note">${['pending_verification','utr_submitted'].includes(paymentOrder.status)?'Payment Pending Verification':'Payment confirmed'} · Order #${escapeHtml(paymentOrder.order_id)}. ${['pending_verification','utr_submitted'].includes(paymentOrder.status)?'We will confirm shortly.':'No further payment is needed.'}</p>`:checkout.paymentCreationFailed&&!paymentOrder?'':!paymentOrderReady?'<p class="checkout-note">Preparing payment details…</p>':paymentOrderExpired?'<p class="checkout-note">Time is up. Generate a new QR to pay.</p>':`${validUpiConfiguration||savedQrUrl?`<p class="checkout-note">Scan with a UPI app and pay exactly ₹${money(pricing.finalPrice)}.</p>`:'<p class="modal-error">UPI QR is unavailable. Please contact the store.</p>'}${qrMarkup}`}${utrForm}${latePaymentSection}</section>`;
       }else if(method==='upi_app'){
@@ -4692,13 +4709,13 @@
       }else{
         paymentPanel='<section class="checkout-panel"><p class="modal-error">No payment methods are currently available. Please contact the store.</p></section>';
       }
-      $('modal-title').textContent='Checkout';
+      $('modal-title').textContent=checkout.rental?'Pay for 1 day rental':'Checkout';
       $('wallet-dialog').classList.add('checkout-dialog');
       const methodLabels={wallet:'Pay from Wallet',upi_qr:'Scan QR (UPI)',upi_app:'UPI ID / App'};
       const tabs=methods.length?`<div class="checkout-tabs" role="tablist" aria-label="Payment method">${methods.map(item=>`<button type="button" class="checkout-tab ${method===item?'active':''}" data-checkout-method="${item}" role="tab" aria-selected="${method===item}">${methodLabels[item]}</button>`).join('')}</div>`:'';
       const timer=method!=='wallet'||paymentOrder?`<div class="checkout-timer-wrap">${paymentTimerMarkup(checkout)}</div>`:'';
-      const couponMarkup=checkout.usedKey||checkout.offer?'':`<div class="checkout-coupon"><label for="checkout-coupon">Have a coupon code?</label><input id="checkout-coupon" autocomplete="off" placeholder="Enter coupon code, e.g. RB20-ABC123" value="${escapeHtml(checkout.couponInput||'')}"><button class="modal-primary" id="apply-checkout-coupon" type="button">Apply</button><div class="checkout-coupon-message ${checkout.couponMessageType||''}" id="checkout-coupon-message">${escapeHtml(checkout.couponMessage||'')}</div></div>`;
-      $('modal-body').innerHTML=`<div class="checkout-product"><strong>${escapeHtml(checkout.offer?checkout.offer.title:product.name)}</strong>${checkout.offer?`<p class="checkout-note">${escapeHtml(product.name)} · ${checkout.offer.paidQuantity} paid · ${checkout.offer.freeQuantity} free · ${checkout.offer.paidQuantity+checkout.offer.freeQuantity} total</p>`:''}${checkout.softwarePlanLabel?`<p class="checkout-note">Plan: ${escapeHtml(checkout.softwarePlanLabel)}</p>`:''}<div class="checkout-amounts"><span>${checkout.offer?'Offer amount · server calculated':pricing.discountAmount?`Original ₹${money(pricing.originalPrice)} · Discount −₹${money(pricing.discountAmount)}`:'Amount due'}</span><strong>₹${money(paymentOrder?paymentOrder.price:pricing.finalPrice)}</strong></div></div>${couponMarkup}${tabs}${timer}${paymentPanel}`;
+      const couponMarkup=checkout.usedKey||checkout.offer||checkout.rental?'':`<div class="checkout-coupon"><label for="checkout-coupon">Have a coupon code?</label><input id="checkout-coupon" autocomplete="off" placeholder="Enter coupon code, e.g. RB20-ABC123" value="${escapeHtml(checkout.couponInput||'')}"><button class="modal-primary" id="apply-checkout-coupon" type="button">Apply</button><div class="checkout-coupon-message ${checkout.couponMessageType||''}" id="checkout-coupon-message">${escapeHtml(checkout.couponMessage||'')}</div></div>`;
+      $('modal-body').innerHTML=`<div class="checkout-product"><strong>${escapeHtml(checkout.offer?checkout.offer.title:product.name)}</strong>${checkout.rental?'<p class="checkout-note">One-day rental</p>':''}${checkout.offer?`<p class="checkout-note">${escapeHtml(product.name)} · ${checkout.offer.paidQuantity} paid · ${checkout.offer.freeQuantity} free · ${checkout.offer.paidQuantity+checkout.offer.freeQuantity} total</p>`:''}${checkout.softwarePlanLabel?`<p class="checkout-note">Plan: ${escapeHtml(checkout.softwarePlanLabel)}</p>`:''}<div class="checkout-amounts"><span>${checkout.offer?'Offer amount · server calculated':pricing.discountAmount?`Original ₹${money(pricing.originalPrice)} · Discount −₹${money(pricing.discountAmount)}`:'Amount due'}</span><strong>₹${money(paymentOrder?paymentOrder.price:pricing.finalPrice)}</strong></div></div>${couponMarkup}${tabs}${timer}${paymentPanel}`;
       $('modal-body').querySelectorAll('[data-checkout-method]').forEach(button=>button.addEventListener('click',()=>{
         if(state.checkout.method!==button.dataset.checkoutMethod&&state.checkout.coupon){
           state.checkout.coupon=null;
@@ -5249,7 +5266,11 @@
       const price=Number(product.price);
       let result;
       try{
-        result=checkout.softwarePlanCode
+        result=checkout.rental
+          ?await state.client.rpc('purchase_rental_with_wallet',{
+            p_product_id:Number(checkout.rentalProductId),p_expected_price:price
+          })
+          :checkout.softwarePlanCode
           ?isWindowsVpsProduct(product)
             ?await state.client.rpc('purchase_windows_vps',{
               p_product_id:product.id,p_plan_code:checkout.softwarePlanCode
@@ -5271,7 +5292,17 @@
       if(!data?.ok){
         if(data?.reason==='price_changed'){
           checkout.purchasing=false;
-          await refreshStore();
+          if(checkout.rental){
+            try{
+              await refreshRentalProducts();
+              const rental=state.rentalProducts.find(item=>Number(item.product_id)===checkout.rentalProductId);
+              if(rental)checkout.product.price=Number(rental.daily_rate);
+            }catch(error){
+              checkout.paymentError=`Could not refresh the rental price: ${error.message}`;
+              renderCheckout();
+              return;
+            }
+          }else await refreshStore();
           showNotice('The product price changed. Please review the updated price.');
           return;
         }
@@ -5287,7 +5318,9 @@
       try{await refreshMyCoupons()}
       catch(error){console.error('Purchase succeeded, but coupons could not be refreshed:',error)}
       $('modal-title').textContent='Purchase complete';
-      const fulfillmentMessage=data.download_ready?'Your software download is ready below the product and in My Orders.':'Admin will deliver your order soon. Check My Orders for delivery details.';
+      const fulfillmentMessage=checkout.rental
+        ?data.status==='completed'?'Your one-day rental key is ready in My Orders.':'Payment successful. Admin will add your rental key in My Orders.'
+        :data.download_ready?'Your software download is ready below the product and in My Orders.':'Admin will deliver your order soon. Check My Orders for delivery details.';
       $('modal-body').innerHTML=`<div class="wallet-balance"><strong style="font-size:19px">Purchase successful</strong><small style="margin-top:8px">${escapeHtml(data.product_name)}</small>${data.software_plan_label?`<small>Plan: ${escapeHtml(data.software_plan_label)}</small>`:''}<small>Paid from wallet: ₹${money(data.price)}</small><small>Order #${escapeHtml(data.order_id)} · ${formatDate(data.created_at)}</small><small>${fulfillmentMessage}</small><small>Remaining balance ₹${money(data.balance)}</small></div><button class="modal-primary" id="purchase-orders">View My Orders</button><button class="back" id="purchase-done" style="margin-left:7px">Done</button>`;
       $('purchase-orders').addEventListener('click',()=>openWallet('orders'));$('purchase-done').addEventListener('click',closeModal);
     }
@@ -5303,6 +5336,13 @@
     async function submitUpiProductPayment(orderIdOverride=null,utrOverride=null){
       const checkout=state.checkout;
       if(!checkout||checkout.submittingPayment)return;
+      if(checkout.rental&&!orderIdOverride
+          &&(checkout.paymentTimerExpired||checkout.paymentOrder?.status==='expired'
+            ||parseServerTimestamp(checkout.paymentOrder?.payment_expires_at)<=checkoutServerNow(checkout))){
+        checkout.paymentError='This rental payment order has expired. UTR submission is closed.';
+        renderCheckout();
+        return;
+      }
       const submittedOrderId=orderIdOverride||checkout.paymentOrder?.order_id;
       const isLatePayment=orderIdOverride!==null;
       if(!isLatePayment&&(checkout.utrSubmitState||checkout.paymentOrder?.status==='pending_verification')){
@@ -5327,10 +5367,13 @@
       checkout.submittingPayment=true;
       if(submit){submit.disabled=true;submit.textContent='Submitting...'}
       try{
-        const {data,error}=await checkoutRpcWithTimeout(state.client.rpc('submit_product_payment_utr',{
-          p_order_id:submittedOrderId,
-          p_utr:submittedUtr
-        }),'UTR submission');
+        const {data,error}=await checkoutRpcWithTimeout(checkout.rental
+          ?state.client.rpc('submit_rental_payment_utr',{
+            p_order_id:submittedOrderId,p_utr:submittedUtr
+          })
+          :state.client.rpc('submit_product_payment_utr',{
+            p_order_id:submittedOrderId,p_utr:submittedUtr
+          }),'UTR submission');
         if(error)throw error;
         if(!data?.ok){
           checkout.submittingPayment=false;
@@ -5372,19 +5415,21 @@
           else{checkout.paymentError=message;renderCheckout()}
           return;
         }
-        if(data.status==='pending_verification'&&data.order_id)void notifyOrderRequest(data.order_id);
+        if((data.status==='pending_verification'||(checkout.rental&&data.status==='new'))&&data.order_id)void notifyOrderRequest(data.order_id);
         checkout.rateLimitUntilMs=0;
         if(isLatePayment){
           checkout.latePaymentOrders=checkout.latePaymentOrders.filter(order=>String(order.order_id)!==String(submittedOrderId));
           persistLatePaymentOrders(checkout);
         }
         try{
-          sessionStorage.removeItem('active_upi_product');
-          sessionStorage.removeItem('active_upi_software_plan');
-          sessionStorage.removeItem('active_upi_used_key');
-          localStorage.removeItem(checkout.usedKey
-            ?`pending-used-key:${state.user.id}:${checkout.usedKey.id}`
-            :checkoutStorageKey(state.user.id,checkout));
+          if(!checkout.rental){
+            sessionStorage.removeItem('active_upi_product');
+            sessionStorage.removeItem('active_upi_software_plan');
+            sessionStorage.removeItem('active_upi_used_key');
+          }
+          if(!checkout.rental)localStorage.removeItem(checkout.usedKey
+              ?`pending-used-key:${state.user.id}:${checkout.usedKey.id}`
+              :checkoutStorageKey(state.user.id,checkout));
         }
         catch(storageError){console.warn('Could not clear the submitted payment order from local storage:',storageError)}
         if(checkout.usedKey)void refreshUsedKeys().catch(error=>handleUsedKeysLoadError(error,'Could not refresh Used Keys after payment:'));
@@ -5723,13 +5768,7 @@
         }),Math.max(0,offerLoadDeadline-Date.now()));
         window.setTimeout(showRecentOfferClaimNotification,3000);
         state.client.channel('public-store-changes')
-          .on('postgres_changes',{event:'*',schema:'public',table:'products'},()=>{
-            void refreshStore().catch(error=>{
-              console.error('Could not refresh the Supabase store:',error);
-              showNotice('The store could not reach Supabase. Check your connection and try again.');
-            });
-            void refreshRentalProducts().catch(handleRentalProductsLoadError);
-          })
+          .on('postgres_changes',{event:'*',schema:'public',table:'products'},refreshStore)
           .on('postgres_changes',{event:'*',schema:'public',table:'settings'},refreshStore)
           .on('postgres_changes',{event:'*',schema:'public',table:'offers'},()=>refreshOffers(true).catch(error=>{
             console.error('Could not refresh active offers:',error);
@@ -5741,7 +5780,6 @@
           showNotice('The store could not reach Supabase. Check your connection and try again.');
         }));
         window.addEventListener('focus',()=>refreshUsedKeys().catch(error=>handleUsedKeysLoadError(error,'Could not refresh Used Keys:')));
-        window.addEventListener('focus',()=>refreshRentalProducts().catch(handleRentalProductsLoadError));
         window.addEventListener('focus',()=>refreshOffers(true).catch(error=>{
           console.error('Could not refresh active offers:',error);
           showNotice('Offers could not be refreshed. Please try again later.');
@@ -5755,7 +5793,6 @@
           showNotice('The store could not reach Supabase. Check your connection and try again.');
         }),30000);
         setInterval(()=>refreshUsedKeys().catch(error=>handleUsedKeysLoadError(error,'Could not refresh Used Keys:')),30000);
-        setInterval(()=>refreshRentalProducts().catch(handleRentalProductsLoadError),30000);
       }catch(error){
         console.error('Store initialization failed:',error);
         if(state.productsLoading){
