@@ -80,10 +80,18 @@ test('admin has a separate demo-key inventory form with custom software and phot
   assert.match(adminHtml, /id="demo-key-value"/);
   assert.match(adminHtml, /id="demo-panel-username"/);
   assert.match(adminHtml, /id="demo-panel-password"/);
+  assert.match(adminHtml, /Panel credentials are encrypted when saved and shown to customers after they claim this demo/);
   assert.match(adminHtml, /id="demo-key-days"/);
   assert.match(adminHtml, /rpc\('admin_save_demo_key_with_access'/);
   assert.match(adminHtml, /rpc\('admin_save_custom_demo_key_with_access'/);
   assert.match(adminHtml, /rpc\('admin_list_demo_keys'\)/);
+});
+
+test('Demo Keys selector includes existing demo-only Software products', () => {
+  const showDemoKeys = adminHtml.match(/async function showDemoKeys\(\)\{[\s\S]*?\n    \}/)?.[0];
+  assert.ok(showDemoKeys);
+  assert.match(showDemoKeys, /\.from\('products'\)\.select\('id,name'\)\.eq\('category','software'\)\.order\('name'\)/);
+  assert.doesNotMatch(showDemoKeys, /\.eq\('demo_only',false\)/);
 });
 
 test('custom demo software has its own download link and stays out of the paid storefront', () => {
@@ -144,8 +152,10 @@ test('demo panel credentials stay encrypted, repeat claims are allowed, and cred
   assert.doesNotMatch(guestClaimFunction, /unique_violation|per email, device, and IP/i);
   assert.match(claimFunction, /'panel_username', v_panel_username/);
   assert.match(claimFunction, /'panel_password', v_panel_password/);
+  assert.match(claimFunction, /if v_panel_username is null or v_panel_password is null then[\s\S]*?This demo panel login is not configured yet/);
   assert.match(guestClaimFunction, /'panel_username', v_panel_username/);
   assert.match(guestClaimFunction, /'panel_password', v_panel_password/);
+  assert.match(guestClaimFunction, /if v_panel_username is null or v_panel_password is null then[\s\S]*?This demo panel login is not configured yet/);
   assert.match(myDemoKeysFunction, /where c\.user_id = v_user_id/);
   assert.match(accessMigration, /revoke all on function public\.guest_claim_demo_key[\s\S]*?from public, anon, authenticated/);
   assert.match(accessMigration, /grant execute on function public\.guest_claim_demo_key[\s\S]*?to service_role/);
