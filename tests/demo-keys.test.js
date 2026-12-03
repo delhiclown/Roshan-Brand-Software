@@ -9,6 +9,8 @@ const homepage = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8'
 const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'supabase', 'demo-keys-migration.sql'), 'utf8');
 const customDemoMigration = fs.readFileSync(path.join(root, 'supabase', 'demo-custom-software-migration.sql'), 'utf8');
+const accessMigration = fs.readFileSync(path.join(root, 'supabase', 'migrations', '20261203132000_demo_panel_access_unlimited_claims.sql'), 'utf8');
+const guestCheckoutApi = fs.readFileSync(path.join(root, 'api', 'guest-checkout.js'), 'utf8');
 const notifyOrder = fs.readFileSync(path.join(root, 'api', 'notify-order.js'), 'utf8');
 
 test('customers can claim a Google Gmail demo and view it with the software download in My Orders', () => {
@@ -22,6 +24,9 @@ test('customers can claim a Google Gmail demo and view it with the software down
   assert.match(homepage, /data-demo-claim-status role="status" aria-live="polite"/);
   assert.match(homepage, /Your demo key is ready/);
   assert.match(homepage, /typeof data\.license_key!=='string'/);
+  assert.match(homepage, /Panel username:/);
+  assert.match(homepage, /Panel password:/);
+  assert.match(homepage, /target="_blank" rel="noopener noreferrer">Download \$\{escapeHtml\(data\.software_name/);
   assert.match(homepage, /download_link:item\.download_link/);
   assert.match(homepage, /demo_validity_days:item\.validity_days/);
 });
@@ -64,9 +69,11 @@ test('admin has a separate demo-key inventory form with custom software and phot
   assert.match(adminHtml, /id="demo-key-image-preview"/);
   assert.match(adminHtml, /id="demo-key-download-url" type="url"/);
   assert.match(adminHtml, /id="demo-key-value"/);
+  assert.match(adminHtml, /id="demo-panel-username"/);
+  assert.match(adminHtml, /id="demo-panel-password"/);
   assert.match(adminHtml, /id="demo-key-days"/);
-  assert.match(adminHtml, /rpc\('admin_save_demo_key_with_link'/);
-  assert.match(adminHtml, /rpc\('admin_save_custom_demo_key'/);
+  assert.match(adminHtml, /rpc\('admin_save_demo_key_with_access'/);
+  assert.match(adminHtml, /rpc\('admin_save_custom_demo_key_with_access'/);
   assert.match(adminHtml, /rpc\('admin_list_demo_keys'\)/);
 });
 
@@ -99,7 +106,7 @@ test('new Software products already support uploaded photos, selling price, and 
   assert.match(homepage, /class="product-image" src="\$\{escapeHtml\(imageUrl\)\}"/);
 });
 
-test('demo inventory is encrypted, Gmail claims are unique, and owner/admin boundaries are enforced server-side', () => {
+test('demo inventory is encrypted, Gmail auth and owner/admin boundaries are enforced server-side', () => {
   assert.match(migration, /license_key_encrypted bytea not null/);
   assert.match(migration, /extensions\.pgp_sym_encrypt/);
   assert.match(migration, /extensions\.pgp_sym_decrypt/);
@@ -109,6 +116,35 @@ test('demo inventory is encrypted, Gmail claims are unique, and owner/admin boun
   assert.match(migration, /where c\.user_id = v_user_id and c\.email_normalized = v_email/);
   assert.match(migration, /if not public\.is_store_admin\(\) then raise exception 'Admin access required'; end if;/);
   assert.match(migration, /revoke all on private\.demo_key_inventory, private\.demo_key_claims from anon, authenticated/);
+});
+
+test('demo panel credentials stay encrypted, repeat claims are allowed, and credentials are only returned to claimants', () => {
+  const claimFunction = accessMigration.match(/create or replace function public\.claim_demo_key[\s\S]*?\n\$\$;/i)?.[0];
+  const guestClaimFunction = accessMigration.match(/create or replace function public\.guest_claim_demo_key[\s\S]*?\n\$\$;/i)?.[0];
+  const myDemoKeysFunction = accessMigration.match(/create function public\.my_demo_keys[\s\S]*?\n\$\$;/i)?.[0];
+  assert.ok(claimFunction);
+  assert.ok(guestClaimFunction);
+  assert.ok(myDemoKeysFunction);
+  assert.match(accessMigration, /add column if not exists panel_username_encrypted bytea/);
+  assert.match(accessMigration, /add column if not exists panel_password_encrypted bytea/);
+  assert.match(accessMigration, /pgp_sym_encrypt\(btrim\(p_panel_username\), v_encryption_key/);
+  assert.match(accessMigration, /pgp_sym_encrypt\(p_panel_password, v_encryption_key/);
+  assert.match(accessMigration, /drop constraint if exists demo_key_claims_email_product_unique/);
+  assert.match(claimFunction, /on conflict \(user_id, product_id\) do update/);
+  assert.doesNotMatch(claimFunction, /already claimed this software demo/i);
+  assert.doesNotMatch(guestClaimFunction, /unique_violation|per email, device, and IP/i);
+  assert.match(claimFunction, /'panel_username', v_panel_username/);
+  assert.match(claimFunction, /'panel_password', v_panel_password/);
+  assert.match(guestClaimFunction, /'panel_username', v_panel_username/);
+  assert.match(guestClaimFunction, /'panel_password', v_panel_password/);
+  assert.match(myDemoKeysFunction, /where c\.user_id = v_user_id/);
+  assert.match(accessMigration, /revoke all on function public\.guest_claim_demo_key[\s\S]*?from public, anon, authenticated/);
+  assert.match(accessMigration, /grant execute on function public\.guest_claim_demo_key[\s\S]*?to service_role/);
+  assert.match(homepage, /function renderDemoPanelCredentials\(username,password\)/);
+  assert.match(homepage, /order\.is_demo_key\?renderDemoPanelCredentials\(order\.panel_username,order\.panel_password\)/);
+  const demoEmailFunction = guestCheckoutApi.match(/function demoKeyEmail\(data\)[\s\S]*?\n\}/)?.[0];
+  assert.ok(demoEmailFunction);
+  assert.doesNotMatch(demoEmailFunction, /panel_(username|password)/);
 });
 
 test('all Demo and Rental admin RPCs enforce database admin authorization and private delivery ownership', () => {

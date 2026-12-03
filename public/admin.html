@@ -472,6 +472,8 @@
               <div class="field hidden" id="demo-key-custom-image-field"><label for="demo-key-custom-image">Software photo</label><input id="demo-key-custom-image" type="file" accept="image/jpeg,image/png,image/webp,image/gif"><img id="demo-key-image-preview" class="hidden" alt="Custom software photo preview" style="width:100%;max-height:180px;object-fit:contain;border:1px solid var(--line);border-radius:10px;background:#080f20"></div>
               <div class="field"><label for="demo-key-download-url">Software download link</label><input id="demo-key-download-url" type="url" maxlength="2048" placeholder="https://..." required></div>
               <div class="field"><label for="demo-key-value">Demo key</label><textarea id="demo-key-value" maxlength="4000" required></textarea></div>
+              <div class="field"><label for="demo-panel-username">Panel username</label><input id="demo-panel-username" type="text" maxlength="256" autocomplete="off" required></div>
+              <div class="field"><label for="demo-panel-password">Panel password</label><input id="demo-panel-password" type="password" maxlength="1000" autocomplete="new-password" required></div>
               <div class="field"><label for="demo-key-days">Demo days (optional)</label><input id="demo-key-days" type="number" min="1" max="36500" step="1" placeholder="Leave empty for no day label"></div>
               <button class="btn gold" type="submit">Save demo key</button><div class="error" id="demo-key-error" aria-live="polite"></div>
             </form>
@@ -821,6 +823,8 @@
       const softwareName=$('demo-key-custom-name').value.trim();
       const downloadUrl=$('demo-key-download-url').value.trim();
       const licenseKey=$('demo-key-value').value.trim();
+      const panelUsername=$('demo-panel-username').value.trim();
+      const panelPassword=$('demo-panel-password').value;
       const daysText=$('demo-key-days').value.trim();
       const days=daysText?Number(daysText):null;
       $('demo-key-error').textContent='';
@@ -828,6 +832,8 @@
       if(isCustom&&(!softwareName||softwareName.length>120)){$('demo-key-error').textContent='Enter a custom software name up to 120 characters.';return}
       if(downloadUrl){try{const url=new URL(downloadUrl);if(!['http:','https:'].includes(url.protocol))throw new Error();}catch{$('demo-key-error').textContent='Enter a valid HTTP or HTTPS download link.';return}}
       if(!licenseKey||licenseKey.length>4000){$('demo-key-error').textContent='Enter a demo key up to 4,000 characters.';return}
+      if(!panelUsername||panelUsername.length>256){$('demo-key-error').textContent='Enter a panel username up to 256 characters.';return}
+      if(!panelPassword.trim()||panelPassword.length>1000){$('demo-key-error').textContent='Enter a panel password up to 1,000 characters.';return}
       if(days!==null&&(!Number.isInteger(days)||days<1||days>36500)){$('demo-key-error').textContent='Demo days must be between 1 and 36,500.';return}
       const button=$('demo-key-form').querySelector('[type="submit"]');
       button.disabled=true;
@@ -835,8 +841,8 @@
         const imageFile=isCustom?$('demo-key-custom-image').files[0]:null;
         const imageUrl=imageFile?await uploadProductImage(imageFile,'software'):null;
         const {data,error}=isCustom
-          ?await state.client.rpc('admin_save_custom_demo_key',{p_software_name:softwareName,p_download_url:downloadUrl,p_license_key:licenseKey,p_validity_days:days,p_image_url:imageUrl})
-          :await state.client.rpc('admin_save_demo_key_with_link',{p_product_id:productId,p_download_url:downloadUrl,p_license_key:licenseKey,p_validity_days:days});
+          ?await state.client.rpc('admin_save_custom_demo_key_with_access',{p_software_name:softwareName,p_download_url:downloadUrl,p_license_key:licenseKey,p_validity_days:days,p_image_url:imageUrl,p_panel_username:panelUsername,p_panel_password:panelPassword})
+          :await state.client.rpc('admin_save_demo_key_with_access',{p_product_id:productId,p_download_url:downloadUrl,p_license_key:licenseKey,p_validity_days:days,p_panel_username:panelUsername,p_panel_password:panelPassword});
         if(error)throw error;
         if(!data?.ok)throw new Error(data?.message||'Could not save demo key.');
         $('demo-key-form').reset();syncDemoKeyCustomName();
