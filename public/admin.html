@@ -492,7 +492,9 @@
             </form>
             <form id="rental-accounts-form" style="margin-top:24px">
               <div class="field"><label for="rental-account-product">Software</label><select id="rental-account-product" required></select></div>
-              <div class="field"><label for="rental-accounts">Rental IDs / login details · one per line</label><textarea id="rental-accounts" maxlength="100000" placeholder="ID or login details, one per line"></textarea><small class="sub">Each line is encrypted and added as a separate rental ID. Up to 100 lines.</small></div>
+              <div class="field"><label for="rental-account-username">Rental ID / username</label><input id="rental-account-username" type="text" maxlength="4000" autocomplete="username" placeholder="Enter one ID or username"></div>
+              <div class="field"><label for="rental-account-password">Rental password (optional)</label><input id="rental-account-password" type="password" maxlength="4000" autocomplete="new-password" placeholder="Enter password for this login"></div>
+              <div class="field"><label for="rental-accounts">Bulk add · one rental login per line</label><textarea id="rental-accounts" maxlength="100000" placeholder="One ID per line, or username<TAB>password"></textarea><small class="sub">For one ID, fill the fields above. Bulk accepts a plain ID per line or username, a tab, then password. Each line becomes one encrypted rental ID. Up to 100 entries.</small></div>
               <button class="btn ghost" type="submit">Add rental IDs</button><div class="error" id="rental-accounts-error" aria-live="polite"></div>
             </form>
           </section>
@@ -910,7 +912,7 @@
         const accountList=accountRows
           ?`<div class="rental-account-list">${accountRows}</div>`
           :'<div class="rental-account-list"><small>No rental IDs to manage.</small></div>';
-        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'AVAILABLE':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ghost" type="button" data-edit-rental-product="${item.product_id}">Edit rate</button><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}">${inStock?'Mark out of stock':'Mark in stock'}</button><button class="btn danger" type="button" data-delete-rental-product="${item.product_id}">Delete software</button><small class="stock-message" data-stock-message aria-live="polite">${availableCount+activeCount===0?'Stock can be enabled here, but add a rental ID before customers can rent.':''}</small></div>${accountList}</div>`;
+        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'AVAILABLE':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ghost" type="button" data-edit-rental-product="${item.product_id}">Edit rate</button><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}">${inStock?'Mark out of stock':'Mark in stock'}</button><button class="btn danger" type="button" data-delete-rental-product="${item.product_id}">Delete software</button><small class="stock-message" data-stock-message aria-live="polite">${availableCount+activeCount===0?'Pehle rental ID add karein. Customers can rent only when an ID is available.':''}</small></div>${accountList}</div>`;
       }).join(''):'<div class="empty">No rental products configured.</div>';
       const requests=Array.isArray(requestsResult.data)?requestsResult.data:[];
       $('rental-request-list').innerHTML=requests.length?requests.map(item=>`<article class="product-row"><div><strong>Order #${escapeHtml(item.order_id)} · ${escapeHtml(item.software_name)}</strong><small>${escapeHtml(item.customer_email)} · ₹${money(item.amount)} / one day${item.guest_order?' · Guest':''}</small><small>${item.status==='new'?`UTR: ${escapeHtml(item.utr_number)} · ${escapeHtml(item.created_at)}`:'Payment verified · delivery email pending'}</small>${item.status==='new'?`<input data-rental-reason="${escapeHtml(item.order_id)}" maxlength="1000" value="Payment could not be verified" aria-label="Rejection reason for rental order ${escapeHtml(item.order_id)}">`:''}</div><div class="product-row-actions">${item.status==='new'?`<button class="btn gold" type="button" data-rental-review="approve" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="${item.guest_order?'true':'false'}">Verify &amp; assign</button><button class="btn danger" type="button" data-rental-review="reject" data-rental-order="${escapeHtml(item.order_id)}">Reject</button>`:item.guest_order&&!item.email_sent?`<button class="btn ghost" type="button" data-rental-review="email" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="true">Retry delivery email</button>`:''}</div></article>`).join(''):'<div class="empty">No rental payment requests.</div>';
@@ -967,11 +969,24 @@
     async function addRentalAccounts(event){
       event.preventDefault();
       const productId=Number($('rental-account-product').value);
-      const accounts=$('rental-accounts').value.split(/\r?\n/).map(value=>value.trim()).filter(Boolean);
+      const username=$('rental-account-username').value.trim();
+      const password=$('rental-account-password').value;
+      const bulkLines=$('rental-accounts').value.split(/\r?\n/).filter(value=>value.trim());
+      const accounts=[];
       const button=$('rental-accounts-form').querySelector('[type="submit"]');
       $('rental-accounts-error').textContent='';
       if(!Number.isSafeInteger(productId)||productId<=0){$('rental-accounts-error').textContent='Save a rental rate for the software before adding rental IDs.';return}
-      if(!accounts.length||accounts.length>100||accounts.some(value=>value.length>4000)){$('rental-accounts-error').textContent='Enter 1 to 100 lines, each up to 4,000 characters.';return}
+      if(password.trim()&&!username){$('rental-accounts-error').textContent='Enter the rental ID or username for this password.';return}
+      if(username)accounts.push(password.trim()?`Username: ${username}\nPassword: ${password}`:username);
+      for(const rawLine of bulkLines){
+        const tab=rawLine.indexOf('\t');
+        if(tab<0){accounts.push(rawLine.trim());continue}
+        const bulkUsername=rawLine.slice(0,tab).trim();
+        const bulkPassword=rawLine.slice(tab+1);
+        if(!bulkUsername||!bulkPassword.trim()){$('rental-accounts-error').textContent='Each bulk username<TAB>password line must include both values.';return}
+        accounts.push(`Username: ${bulkUsername}\nPassword: ${bulkPassword}`);
+      }
+      if(!accounts.length||accounts.length>100||accounts.some(value=>value.length>4000)){$('rental-accounts-error').textContent='Enter 1 to 100 rental IDs, each up to 4,000 characters.';return}
       const softwareName=$('rental-account-product').selectedOptions[0]?.textContent||'selected software';
       const currentInventory=state.rentalProducts.find(item=>Number(item.product_id)===productId);
       const previousAccountCount=(Number(currentInventory?.available_count)||0)+(Number(currentInventory?.active_count)||0);
@@ -985,6 +1000,8 @@
         if(!Number.isSafeInteger(added)||added!==accounts.length){
           throw new Error(`The server confirmed ${Number.isFinite(added)?added:0} of ${accounts.length} rental IDs.`);
         }
+        $('rental-account-username').value='';
+        $('rental-account-password').value='';
         $('rental-accounts').value='';
         $('rental-accounts-error').textContent='';
         notify(`${added} rental ID${added===1?'':'s'} added for ${softwareName}.`);
@@ -1792,7 +1809,7 @@
         if(!data?.ok)throw new Error(data?.message||'Could not update stock status.');
         const rentalItem=state.rentalProducts.find(product=>String(product.product_id)===String(id));
         const message=rentalItem&&Number(rentalItem.available_count)===0
-          ?'Stock flag updated, but no rental ID is available right now.'
+          ?'Stock flag updated. Pehle rental ID add karein; customers cannot rent without an available ID.'
           :'Stock updated.';
         updateStockToggle(card,next,message);
       }catch(error){

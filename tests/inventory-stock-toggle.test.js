@@ -7,6 +7,7 @@ const root = path.join(__dirname, '..');
 const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8');
 const homepage = fs.readFileSync(path.join(root, 'public', 'index.html'), 'utf8');
 const migration = fs.readFileSync(path.join(root, 'supabase', 'inventory-stock-toggle-migration.sql'), 'utf8');
+const rentalMigration = fs.readFileSync(path.join(root, 'supabase', 'demo-keys-migration.sql'), 'utf8');
 const scratchRoot = path.join(root, 'supabase', 'scratch-run');
 
 test('admin inventory cards expose independent stock toggles without replacing Hide/Show', () => {
@@ -16,7 +17,7 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /data-stock-toggle data-stock="\$\{item\.product_id\}"/);
   assert.match(adminHtml, /const rentalAvailable=inStock&&availableCount>0/);
   assert.doesNotMatch(adminHtml, /canMarkInStock|stockButtonLabel/);
-  assert.match(adminHtml, /Stock can be enabled here, but add a rental ID before customers can rent\./);
+  assert.match(adminHtml, /Pehle rental ID add karein\. Customers can rent only when an ID is available\./);
   assert.match(adminHtml, /finally\{if\(button\.isConnected\)button\.disabled=false\}/);
   assert.match(adminHtml, /accountProductSelect\.innerHTML=state\.rentalProducts\.length/);
   assert.match(adminHtml, /button\.textContent='Adding rental IDs…'/);
@@ -31,6 +32,27 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /setInventoryStock\([^)]*admin_set_demo_key_stock/);
   assert.match(adminHtml, /rpc\('admin_set_product_stock'/);
   assert.match(adminHtml, /button\.disabled=true/);
+});
+
+test('rental availability requires both product stock and an enabled, unleased account', () => {
+  const adminList = migration.match(/create function public\.admin_list_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const publicList = migration.match(/create function public\.list_available_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const setStock = migration.match(/create or replace function public\.admin_set_product_stock[\s\S]*?\n\$\$;/i)?.[0];
+  const addAccounts = rentalMigration.match(/create or replace function public\.admin_add_rental_accounts[\s\S]*?\n\$\$;/i)?.[0];
+  assert.ok(adminList);
+  assert.ok(publicList);
+  assert.ok(setStock);
+  assert.ok(addAccounts);
+  assert.match(adminList, /count\(a\.id\) filter\(where a\.is_enabled and \(a\.lease_until is null or a\.lease_until <= clock_timestamp\(\)\)\)/);
+  assert.match(adminList, /count\(a\.id\) filter\(where a\.is_enabled and a\.lease_until > clock_timestamp\(\)\)/);
+  assert.match(adminList, /p\.in_stock and \(p\.stock_status is null or p\.stock_status = 'available'\)/);
+  assert.match(publicList, /having count\(a\.id\) filter\(where a\.is_enabled and \(a\.lease_until is null or a\.lease_until <= clock_timestamp\(\)\)\) > 0/);
+  assert.match(publicList, /p\.in_stock and \(p\.stock_status is null or p\.stock_status = 'available'\)/);
+  assert.match(setStock, /set in_stock = v_in_stock, stock_status = p_stock_status/);
+  assert.doesNotMatch(setStock, /rental_accounts|rental_products/);
+  assert.match(addAccounts, /extensions\.pgp_sym_encrypt\(v_account, v_encryption_key/);
+  assert.match(rentalMigration, /grant execute on function public\.admin_add_rental_accounts\(bigint, text\[\]\) to authenticated/);
+  assert.match(homepage, /const canRent=inStock&&available>0/);
 });
 
 test('customers see out-of-stock used, demo, rental, and regular products with purchase actions disabled', () => {

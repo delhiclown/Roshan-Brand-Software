@@ -41,6 +41,12 @@ test('rental account listing and removal RPCs are admin-only and retain order hi
 });
 
 test('rental products support rate edits, stock toggles, and history-preserving removal', () => {
+  assert.match(adminHtml, /id="rental-account-product"/);
+  assert.match(adminHtml, /id="rental-account-username"/);
+  assert.match(adminHtml, /id="rental-account-password" type="password"/);
+  assert.match(adminHtml, /username<TAB>password/);
+  assert.match(adminHtml, /const bulkLines=\$\('rental-accounts'\)\.value\.split\(\/\\r\?\\n\/\)/);
+  assert.match(adminHtml, /await renderRentalAdminData\(\)/);
   assert.match(adminHtml, /data-edit-rental-product="\$\{item\.product_id\}">Edit rate/);
   assert.match(adminHtml, /data-delete-rental-product="\$\{item\.product_id\}">Delete software/);
   assert.match(adminHtml, /rpc\('admin_disable_rental_product',\{p_product_id:productId\}\)/);
