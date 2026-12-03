@@ -45,8 +45,8 @@ test('admin inventory cards expose independent stock toggles without replacing H
 });
 
 test('rental availability is controlled only by product stock flag', () => {
-  const adminList = rentalAvailabilityMigration.match(/create or replace function public\.admin_list_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
-  const publicList = rentalAvailabilityMigration.match(/create or replace function public\.list_available_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const adminList = rentalAvailabilityMigration.match(/create function public\.admin_list_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
+  const publicList = rentalAvailabilityMigration.match(/create function public\.list_available_rental_products\(\)[\s\S]*?\n\$\$;/i)?.[0];
   const setStock = rentalAvailabilityMigration.match(/create or replace function public\.admin_set_product_stock[\s\S]*?\n\$\$;/i)?.[0];
   const createRental = rentalAvailabilityMigration.match(/create or replace function public\.create_rental_order[\s\S]*?\n\$\$;/i)?.[0];
   const guestCreate = rentalAvailabilityMigration.match(/create or replace function public\.guest_create_order[\s\S]*?\n\$\$;/i)?.[0];

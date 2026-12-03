@@ -6,6 +6,10 @@ const guestOrderEmail = require('../api/guest-order-email');
 
 const root = path.join(__dirname, '..');
 const adminHtml = fs.readFileSync(path.join(root, 'public', 'admin.html'), 'utf8');
+const rentalStockMigration = fs.readFileSync(
+  path.join(root, 'supabase', 'migrations', '20261203142800_rental_stock_flag_availability.sql'),
+  'utf8'
+);
 const splitMigration = fs.readFileSync(path.join(root, 'supabase', 'guest-checkout-3-admin-functions.sql'), 'utf8');
 const monolithicMigration = fs.readFileSync(path.join(root, 'supabase', 'guest-checkout-migration.sql'), 'utf8');
 const softwareMigration = fs.readFileSync(path.join(root, 'supabase', 'software-pnr-plans-migration.sql'), 'utf8');
@@ -71,6 +75,42 @@ test('order request table displays RPC errors and renders successful request row
   assert.match(adminHtml, /escapeHtml\(error\.message\)/);
   assert.match(adminHtml, /requests\.map\(order=>/);
   assert.match(adminHtml, /<table class="request-table">/);
+});
+
+test('rental migration safely replaces changed RPC return shapes and restores grants', () => {
+  const functions = [
+    ['admin_list_rental_products', '()', 'authenticated'],
+    ['list_available_rental_products', '()', 'anon, authenticated'],
+    ['admin_list_rental_requests', '()', 'authenticated'],
+    ['admin_list_order_requests', '(text, text, integer, integer)', 'authenticated']
+  ];
+  for (const [name, signature, roles] of functions) {
+    const drop = `drop function if exists public.${name}${signature};`;
+    const create = `create function public.${name}`;
+    const dropIndex = rentalStockMigration.indexOf(drop);
+    const createIndex = rentalStockMigration.indexOf(create, dropIndex);
+    assert.ok(dropIndex >= 0 && createIndex > dropIndex, `${name} must be dropped before recreation`);
+    assert.ok(rentalStockMigration.includes(`grant execute on function public.${name}${signature} to ${roles};`), `${name} must have its execute grant restored`);
+    assert.ok(rentalStockMigration.includes(`revoke all on function public.${name}${signature} from public, anon`), `${name} must revoke default/public access`);
+  }
+  assert.match(rentalStockMigration, /notify pgrst, 'reload schema';\s*commit;\s*$/i);
+});
+
+test('admin order request renderer matches the migration RPC output columns', () => {
+  const listFunction = rentalStockMigration.match(
+    /create function public\.admin_list_order_requests\(\s*p_status text[\s\S]*?\n\$\$;/i
+  )?.[0];
+  const renderer = adminHtml.match(
+    /async function renderOrderRequests\(\)\{[\s\S]*?(?=async function openOrderRequest)/i
+  )?.[0];
+  assert.ok(listFunction);
+  assert.ok(renderer);
+  assert.match(listFunction, /customer text[\s\S]*product_type text[\s\S]*used_key_remaining_days integer[\s\S]*total_count bigint[\s\S]*software_plan_label text/);
+  for (const field of ['customer', 'product_type', 'product_name', 'used_key_remaining_days', 'software_plan_label', 'payment_submitted_at']) {
+    assert.match(renderer, new RegExp(`order\\.${field}\\b`), `renderer must use returned ${field} column`);
+  }
+  assert.match(renderer, /requests\[0\]\?\.total_count/);
+  assert.doesNotMatch(renderer, /order\.type\b|count_new|count_completed|count_rejected|count_all/);
 });
 
 test('order delivery defaults are editable and resettable with plan-specific link precedence', () => {

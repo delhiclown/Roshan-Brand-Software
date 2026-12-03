@@ -1,6 +1,7 @@
 begin;
 
-create or replace function public.admin_list_rental_products()
+drop function if exists public.admin_list_rental_products();
+create function public.admin_list_rental_products()
 returns table(
   product_id bigint, software_name text, daily_rate numeric,
   available_count bigint, active_count bigint, in_stock boolean
@@ -24,8 +25,11 @@ begin
     order by p.name;
 end;
 $$;
+revoke all on function public.admin_list_rental_products() from public, anon, authenticated;
+grant execute on function public.admin_list_rental_products() to authenticated;
 
-create or replace function public.list_available_rental_products()
+drop function if exists public.list_available_rental_products();
+create function public.list_available_rental_products()
 returns table(
   product_id bigint, software_name text, image_url text,
   daily_rate numeric, available_count bigint, in_stock boolean
@@ -71,6 +75,8 @@ begin
   return jsonb_build_object('ok', true, 'in_stock', v_in_stock, 'stock_status', p_stock_status);
 end;
 $$;
+revoke all on function public.list_available_rental_products() from public, anon, authenticated;
+grant execute on function public.list_available_rental_products() to anon, authenticated;
 
 create or replace function public.create_rental_order(p_product_id bigint)
 returns jsonb
@@ -444,7 +450,8 @@ begin
 end;
 $$;
 
-create or replace function public.admin_list_order_requests(
+drop function if exists public.admin_list_order_requests(text, text, integer, integer);
+create function public.admin_list_order_requests(
   p_status text default 'all', p_search text default '', p_page integer default 1, p_page_size integer default 20
 )
 returns table(
@@ -510,6 +517,8 @@ revoke all on function public.admin_manual_assign_rental_key(bigint, text) from 
 grant execute on function public.admin_manual_assign_rental_key(bigint, text) to authenticated;
 revoke all on function public.admin_list_rental_requests() from public, anon;
 grant execute on function public.admin_list_rental_requests() to authenticated;
+revoke all on function public.admin_list_order_requests(text, text, integer, integer) from public, anon;
+grant execute on function public.admin_list_order_requests(text, text, integer, integer) to authenticated;
 notify pgrst, 'reload schema';
 
 commit;
