@@ -488,7 +488,7 @@
             <form id="rental-product-form">
               <div class="field"><label for="rental-product">Software</label><select id="rental-product" required></select></div>
               <div class="field"><label for="rental-rate">Rate for 1 day (₹)</label><input id="rental-rate" type="number" min="0.01" max="100000" step="0.01" required></div>
-              <button class="btn gold" type="submit">Save rental rate</button><div class="error" id="rental-product-error" aria-live="polite"></div>
+              <button class="btn gold" id="rental-product-submit" type="submit">Save rental rate</button><button class="btn ghost hidden" id="rental-product-cancel" type="button">Cancel edit</button><div class="error" id="rental-product-error" aria-live="polite"></div>
             </form>
             <form id="rental-accounts-form" style="margin-top:24px">
               <div class="field"><label for="rental-account-product">Software</label><select id="rental-account-product" required></select></div>
@@ -897,9 +897,6 @@
         const activeCount=Number(item.active_count)||0;
         const inStock=item.in_stock===true;
         const rentalAvailable=inStock&&availableCount>0;
-        const hasRentalAccounts=availableCount+activeCount>0;
-        const canMarkInStock=inStock||hasRentalAccounts;
-        const stockButtonLabel=!canMarkInStock?'Add rental ID first':inStock?'Mark out of stock':'Mark in stock';
         const accountRows=(accountsByProduct.get(Number(item.product_id))||[]).map(account=>{
           const accountId=Number(account.account_id);
           const expiry=account.lease_until?Date.parse(account.lease_until):NaN;
@@ -913,7 +910,7 @@
         const accountList=accountRows
           ?`<div class="rental-account-list">${accountRows}</div>`
           :'<div class="rental-account-list"><small>No rental IDs to manage.</small></div>';
-        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'AVAILABLE':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ${!canMarkInStock?'ghost':inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}" ${canMarkInStock?'':'disabled'}>${stockButtonLabel}</button><small class="stock-message" data-stock-message aria-live="polite">${!canMarkInStock?'No rental ID is configured. Add one before marking in stock.':''}</small></div>${accountList}</div>`;
+        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'AVAILABLE':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ghost" type="button" data-edit-rental-product="${item.product_id}">Edit rate</button><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}">${inStock?'Mark out of stock':'Mark in stock'}</button><button class="btn danger" type="button" data-delete-rental-product="${item.product_id}">Delete software</button><small class="stock-message" data-stock-message aria-live="polite">${availableCount+activeCount===0?'Stock can be enabled here, but add a rental ID before customers can rent.':''}</small></div>${accountList}</div>`;
       }).join(''):'<div class="empty">No rental products configured.</div>';
       const requests=Array.isArray(requestsResult.data)?requestsResult.data:[];
       $('rental-request-list').innerHTML=requests.length?requests.map(item=>`<article class="product-row"><div><strong>Order #${escapeHtml(item.order_id)} · ${escapeHtml(item.software_name)}</strong><small>${escapeHtml(item.customer_email)} · ₹${money(item.amount)} / one day${item.guest_order?' · Guest':''}</small><small>${item.status==='new'?`UTR: ${escapeHtml(item.utr_number)} · ${escapeHtml(item.created_at)}`:'Payment verified · delivery email pending'}</small>${item.status==='new'?`<input data-rental-reason="${escapeHtml(item.order_id)}" maxlength="1000" value="Payment could not be verified" aria-label="Rejection reason for rental order ${escapeHtml(item.order_id)}">`:''}</div><div class="product-row-actions">${item.status==='new'?`<button class="btn gold" type="button" data-rental-review="approve" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="${item.guest_order?'true':'false'}">Verify &amp; assign</button><button class="btn danger" type="button" data-rental-review="reject" data-rental-order="${escapeHtml(item.order_id)}">Reject</button>`:item.guest_order&&!item.email_sent?`<button class="btn ghost" type="button" data-rental-review="email" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="true">Retry delivery email</button>`:''}</div></article>`).join(''):'<div class="empty">No rental payment requests.</div>';
@@ -928,9 +925,44 @@
         const {data,error}=await state.client.rpc('admin_save_rental_product',{p_product_id:productId,p_daily_rate:rate});
         if(error)throw error;
         if(!data?.ok)throw new Error(data?.message||'Could not save the rental rate.');
-        $('rental-rate').value='';
+        resetRentalRateForm();
         await renderRentalAdminData();
       }catch(error){$('rental-product-error').textContent=error.message||'Could not save the rental rate.'}
+    }
+    function editRentalProduct(button){
+      const productId=Number(button?.dataset.editRentalProduct);
+      const item=state.rentalProducts.find(product=>Number(product.product_id)===productId);
+      if(!item)return;
+      $('rental-product').value=String(productId);
+      $('rental-rate').value=String(item.daily_rate);
+      $('rental-product-error').textContent='';
+      $('rental-product-submit').textContent='Update rental rate';
+      $('rental-product-cancel').classList.remove('hidden');
+      $('rental-rate').focus();
+    }
+    function resetRentalRateForm(){
+      $('rental-rate').value='';
+      $('rental-product-submit').textContent='Save rental rate';
+      $('rental-product-cancel').classList.add('hidden');
+    }
+    async function deleteRentalProduct(button){
+      const productId=Number(button?.dataset.deleteRentalProduct);
+      const item=state.rentalProducts.find(product=>Number(product.product_id)===productId);
+      if(!item)throw new Error('Choose a valid rental product.');
+      if(!window.confirm(`Remove ${item.software_name} from Rental Software? Existing rental orders and active rentals will be kept.`))return;
+      button.disabled=true;
+      button.textContent='Deleting…';
+      try{
+        const {data,error}=await state.client.rpc('admin_disable_rental_product',{p_product_id:productId});
+        if(error)throw error;
+        if(!data?.ok)throw new Error(data?.message||'Could not remove the rental software.');
+        if(String($('rental-product').value)===String(productId))resetRentalRateForm();
+        notify(`${item.software_name} removed from Rental Software. Order history was preserved.`);
+        await renderRentalAdminData();
+      }catch(error){
+        if(button.isConnected){button.disabled=false;button.textContent='Delete software'}
+        throw error;
+      }
     }
     async function addRentalAccounts(event){
       event.preventDefault();
@@ -1718,14 +1750,18 @@
     }
     function updateStockToggle(card,inStock,message,isError=false){
       if(!card)return;
+      const stockButton=card.querySelector('[data-stock-toggle]');
+      const rentalItem=card.closest('#rental-inventory-list')&&stockButton
+        ?state.rentalProducts.find(item=>String(item.product_id)===stockButton.dataset.stock)
+        :null;
+      const available=inStock&&(!rentalItem||Number(rentalItem.available_count)>0);
       const badge=card.querySelector('[data-stock-badge]');
-      if(badge){badge.textContent=inStock?'AVAILABLE':'OUT OF STOCK';badge.classList.toggle('live',inStock);badge.classList.toggle('out',!inStock)}
-      const button=card.querySelector('[data-stock-toggle]');
-      if(button){
-        button.textContent=inStock?'Mark out of stock':'Mark in stock';
-        button.dataset.nextStock=inStock?'out_of_stock':'available';
-        button.classList.toggle('stock-out',inStock);
-        button.classList.toggle('stock-in',!inStock);
+      if(badge){badge.textContent=available?'AVAILABLE':'OUT OF STOCK';badge.classList.toggle('live',available);badge.classList.toggle('out',!available)}
+      if(stockButton){
+        stockButton.textContent=inStock?'Mark out of stock':'Mark in stock';
+        stockButton.dataset.nextStock=inStock?'out_of_stock':'available';
+        stockButton.classList.toggle('stock-out',inStock);
+        stockButton.classList.toggle('stock-in',!inStock);
       }
       const statusMessage=card.querySelector('[data-stock-message]');
       if(statusMessage){
@@ -1764,11 +1800,7 @@
         updateStockToggle(card,previous,error.message||'Could not update stock status.',true);
         throw error;
       }finally{
-        if(button.isConnected){
-          button.disabled=button.dataset.nextStock==='available'
-            &&Number(button.dataset.availableCount)===0
-            &&Number(button.dataset.activeCount)===0;
-        }
+        if(button.isConnected)button.disabled=false;
       }
     }
     async function setInventoryStock(button,item,rpc,params){
@@ -2551,8 +2583,19 @@
     });
     $('demo-keys-refresh').addEventListener('click',()=>renderDemoKeyInventory().catch(error=>notify(`Could not load Demo Keys: ${error.message}`)));
     $('rental-product-form').addEventListener('submit',saveRentalProduct);
+    $('rental-product-cancel').addEventListener('click',resetRentalRateForm);
     $('rental-accounts-form').addEventListener('submit',addRentalAccounts);
     $('rental-inventory-list').addEventListener('click',event=>{
+      const editButton=event.target instanceof Element?event.target.closest('[data-edit-rental-product]'):null;
+      if(editButton&&$('rental-inventory-list').contains(editButton)){
+        editRentalProduct(editButton);
+        return;
+      }
+      const deleteProductButton=event.target instanceof Element?event.target.closest('[data-delete-rental-product]'):null;
+      if(deleteProductButton&&$('rental-inventory-list').contains(deleteProductButton)){
+        deleteRentalProduct(deleteProductButton).catch(error=>notify(`Could not remove rental software: ${error.message}`));
+        return;
+      }
       const deleteButton=event.target instanceof Element?event.target.closest('[data-delete-rental-account]'):null;
       if(deleteButton&&$('rental-inventory-list').contains(deleteButton)){
         deleteRentalAccount(deleteButton).catch(error=>notify(`Could not delete rental ID: ${error.message}`));

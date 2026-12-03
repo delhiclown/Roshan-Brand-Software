@@ -15,11 +15,9 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /data-stock-toggle data-demo-stock="\$\{item\.product_id\}"/);
   assert.match(adminHtml, /data-stock-toggle data-stock="\$\{item\.product_id\}"/);
   assert.match(adminHtml, /const rentalAvailable=inStock&&availableCount>0/);
-  assert.match(adminHtml, /const hasRentalAccounts=availableCount\+activeCount>0/);
-  assert.match(adminHtml, /const canMarkInStock=inStock\|\|hasRentalAccounts/);
-  assert.match(adminHtml, /const stockButtonLabel=!canMarkInStock\?'Add rental ID first'/);
-  assert.match(adminHtml, /canMarkInStock\?'':'disabled'/);
-  assert.match(adminHtml, /No rental ID is configured\. Add one before marking in stock\./);
+  assert.doesNotMatch(adminHtml, /canMarkInStock|stockButtonLabel/);
+  assert.match(adminHtml, /Stock can be enabled here, but add a rental ID before customers can rent\./);
+  assert.match(adminHtml, /finally\{if\(button\.isConnected\)button\.disabled=false\}/);
   assert.match(adminHtml, /accountProductSelect\.innerHTML=state\.rentalProducts\.length/);
   assert.match(adminHtml, /button\.textContent='Adding rental IDs…'/);
   assert.match(adminHtml, /Rental IDs were saved for \$\{softwareName\}, but its inventory count did not increase/);

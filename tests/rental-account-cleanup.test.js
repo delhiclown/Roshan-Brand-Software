@@ -9,6 +9,10 @@ const migration = fs.readFileSync(
   path.join(root, 'supabase', 'migrations', '20261203123800_admin_delete_expired_rental_accounts.sql'),
   'utf8'
 );
+const productControlsMigration = fs.readFileSync(
+  path.join(root, 'supabase', 'migrations', '20261203135000_rental_product_admin_controls.sql'),
+  'utf8'
+);
 
 test('admin rental inventory lists each ID and only offers deletion for inactive rentals', () => {
   assert.match(adminHtml, /rpc\('admin_list_rental_accounts'\)/);
@@ -34,4 +38,20 @@ test('rental account listing and removal RPCs are admin-only and retain order hi
   assert.match(migration, /if v_account\.lease_until > clock_timestamp\(\) then/);
   assert.match(migration, /set is_enabled = false/);
   assert.doesNotMatch(migration, /delete from private\.rental_accounts/);
+});
+
+test('rental products support rate edits, stock toggles, and history-preserving removal', () => {
+  assert.match(adminHtml, /data-edit-rental-product="\$\{item\.product_id\}">Edit rate/);
+  assert.match(adminHtml, /data-delete-rental-product="\$\{item\.product_id\}">Delete software/);
+  assert.match(adminHtml, /rpc\('admin_disable_rental_product',\{p_product_id:productId\}\)/);
+  assert.match(adminHtml, /function editRentalProduct\(button\)/);
+  assert.match(adminHtml, /rental-product-submit'\)\.textContent='Update rental rate'/);
+  assert.match(productControlsMigration, /where r\.is_enabled/);
+  const disableFunction = productControlsMigration.match(/create or replace function public\.admin_disable_rental_product[\s\S]*?\n\$\$;/i)?.[0];
+  assert.ok(disableFunction);
+  assert.match(disableFunction, /if not public\.is_store_admin\(\) then raise exception 'Admin access required'; end if;/);
+  assert.match(disableFunction, /set is_enabled = false/);
+  assert.doesNotMatch(disableFunction, /delete from|update private\.rental_accounts/i);
+  assert.match(productControlsMigration, /revoke all on function public\.admin_disable_rental_product\(bigint\) from public, anon;/);
+  assert.match(productControlsMigration, /grant execute on function public\.admin_disable_rental_product\(bigint\) to authenticated;/);
 });
