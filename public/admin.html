@@ -866,7 +866,15 @@
       if(productsResult.error)throw productsResult.error;
       if(requestsResult.error)throw requestsResult.error;
       state.rentalProducts=Array.isArray(productsResult.data)?productsResult.data:[];
-      $('rental-inventory-list').innerHTML=state.rentalProducts.length?state.rentalProducts.map(item=>`<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${Number(item.available_count)} available · ${Number(item.active_count)} rented</small></div><span class="pill ${item.in_stock?'live':'out'}" data-stock-badge>${item.in_stock?'AVAILABLE':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ${item.in_stock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-next-stock="${item.in_stock?'out_of_stock':'available'}">${item.in_stock?'Mark out of stock':'Mark in stock'}</button><small class="stock-message" data-stock-message aria-live="polite"></small></div></div>`).join(''):'<div class="empty">No rental products configured.</div>';
+      $('rental-inventory-list').innerHTML=state.rentalProducts.length?state.rentalProducts.map(item=>{
+        const availableCount=Number(item.available_count)||0;
+        const activeCount=Number(item.active_count)||0;
+        const inStock=item.in_stock===true;
+        const rentalAvailable=inStock&&availableCount>0;
+        const hasRentalAccounts=availableCount+activeCount>0;
+        const canMarkInStock=inStock||hasRentalAccounts;
+        return `<div class="product-row"><div><strong>${escapeHtml(item.software_name)}</strong><small>₹${money(item.daily_rate)} / day · ${availableCount} available · ${activeCount} rented</small></div><span class="pill ${rentalAvailable?'live':'out'}" data-stock-badge>${rentalAvailable?'AVAILABLE':'OUT OF STOCK'}</span><div class="product-row-actions"><button class="btn ${inStock?'stock-out':'stock-in'}" type="button" data-stock-toggle data-stock="${item.product_id}" data-available-count="${availableCount}" data-active-count="${activeCount}" data-next-stock="${inStock?'out_of_stock':'available'}" ${canMarkInStock?'':'disabled'}>${inStock?'Mark out of stock':'Mark in stock'}</button><small class="stock-message" data-stock-message aria-live="polite">${!canMarkInStock?'No rental ID is configured. Add one before marking in stock.':''}</small></div></div>`;
+      }).join(''):'<div class="empty">No rental products configured.</div>';
       const requests=Array.isArray(requestsResult.data)?requestsResult.data:[];
       $('rental-request-list').innerHTML=requests.length?requests.map(item=>`<article class="product-row"><div><strong>Order #${escapeHtml(item.order_id)} · ${escapeHtml(item.software_name)}</strong><small>${escapeHtml(item.customer_email)} · ₹${money(item.amount)} / one day${item.guest_order?' · Guest':''}</small><small>${item.status==='new'?`UTR: ${escapeHtml(item.utr_number)} · ${escapeHtml(item.created_at)}`:'Payment verified · delivery email pending'}</small>${item.status==='new'?`<input data-rental-reason="${escapeHtml(item.order_id)}" maxlength="1000" value="Payment could not be verified" aria-label="Rejection reason for rental order ${escapeHtml(item.order_id)}">`:''}</div><div class="product-row-actions">${item.status==='new'?`<button class="btn gold" type="button" data-rental-review="approve" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="${item.guest_order?'true':'false'}">Verify &amp; assign</button><button class="btn danger" type="button" data-rental-review="reject" data-rental-order="${escapeHtml(item.order_id)}">Reject</button>`:item.guest_order&&!item.email_sent?`<button class="btn ghost" type="button" data-rental-review="email" data-rental-order="${escapeHtml(item.order_id)}" data-rental-guest="true">Retry delivery email</button>`:''}</div></article>`).join(''):'<div class="empty">No rental payment requests.</div>';
     }
@@ -1656,17 +1664,26 @@
       matchedItems.forEach(product=>{product.in_stock=next;product.stock_status=status});
       updateStockToggle(card,next,'Saving stock…');
       try{
-        const {data,error}=await state.client.from('products')
-          .update({stock_status:status,in_stock:next}).eq('id',id).select('id').maybeSingle();
+        const {data,error}=await state.client.rpc('admin_set_product_stock',{
+          p_product_id:Number(id),p_stock_status:status
+        });
         if(error)throw error;
-        if(!data)throw new Error('No product was updated. Check admin access and try again.');
-        updateStockToggle(card,next,'Stock updated.');
+        if(!data?.ok)throw new Error(data?.message||'Could not update stock status.');
+        const rentalItem=state.rentalProducts.find(product=>String(product.product_id)===String(id));
+        const message=rentalItem&&Number(rentalItem.available_count)===0
+          ?'Stock flag updated, but no rental ID is available right now.'
+          :'Stock updated.';
+        updateStockToggle(card,next,message);
       }catch(error){
         matchedItems.forEach(product=>{product.in_stock=previous;product.stock_status=previous?'available':'out_of_stock'});
         updateStockToggle(card,previous,error.message||'Could not update stock status.',true);
         throw error;
       }finally{
-        if(button.isConnected)button.disabled=false;
+        if(button.isConnected){
+          button.disabled=button.dataset.nextStock==='available'
+            &&Number(button.dataset.availableCount)===0
+            &&Number(button.dataset.activeCount)===0;
+        }
       }
     }
     async function setInventoryStock(button,item,rpc,params){

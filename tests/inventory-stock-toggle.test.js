@@ -14,6 +14,10 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /data-stock-toggle data-used-key-stock="\$\{item\.id\}"/);
   assert.match(adminHtml, /data-stock-toggle data-demo-stock="\$\{item\.product_id\}"/);
   assert.match(adminHtml, /data-stock-toggle data-stock="\$\{item\.product_id\}"/);
+  assert.match(adminHtml, /const rentalAvailable=inStock&&availableCount>0/);
+  assert.match(adminHtml, /const hasRentalAccounts=availableCount\+activeCount>0/);
+  assert.match(adminHtml, /const canMarkInStock=inStock\|\|hasRentalAccounts/);
+  assert.match(adminHtml, /No rental ID is configured\. Add one before marking in stock\./);
   assert.match(adminHtml, /data-toggle-used-key="\$\{item\.id\}"/);
   assert.match(adminHtml, /Mark out of stock/);
   assert.match(adminHtml, /Mark in stock/);
@@ -22,6 +26,7 @@ test('admin inventory cards expose independent stock toggles without replacing H
   assert.match(adminHtml, /setProductStock\(button\.dataset\.stock,button\.dataset\.nextStock,button\)\.catch/);
   assert.match(adminHtml, /setInventoryStock\([^)]*admin_set_used_key_stock/);
   assert.match(adminHtml, /setInventoryStock\([^)]*admin_set_demo_key_stock/);
+  assert.match(adminHtml, /rpc\('admin_set_product_stock'/);
   assert.match(adminHtml, /button\.disabled=true/);
 });
 
@@ -37,7 +42,7 @@ test('customers see out-of-stock used, demo, rental, and regular products with p
 test('new key stock fields default in stock and admin RPCs enforce database authorization', () => {
   assert.match(migration, /alter table private\.used_key_inventory\s+add column if not exists in_stock boolean not null default true/i);
   assert.match(migration, /alter table private\.demo_key_inventory\s+add column if not exists in_stock boolean not null default true/i);
-  for (const fn of ['admin_set_used_key_stock', 'admin_set_demo_key_stock']) {
+  for (const fn of ['admin_set_used_key_stock', 'admin_set_demo_key_stock', 'admin_set_product_stock']) {
     const body = migration.slice(migration.indexOf(`function public.${fn}`));
     assert.match(body, /if not public\.is_store_admin\(\) then raise exception 'Admin access required'; end if;/);
     assert.match(body, /revoke all on function public\./);
@@ -45,6 +50,8 @@ test('new key stock fields default in stock and admin RPCs enforce database auth
   }
   assert.match(migration, /where k\.id = p_id and k\.status in \('available', 'hidden', 'reserved'\)/);
   assert.match(migration, /where i\.product_id = p_product_id/);
+  assert.match(migration, /create or replace function public\.admin_set_product_stock\(/);
+  assert.match(migration, /set in_stock = v_in_stock, stock_status = p_stock_status/);
 });
 
 test('customer availability and checkout UTR submission recheck current stock in SQL', () => {

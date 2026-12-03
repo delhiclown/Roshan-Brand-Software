@@ -50,7 +50,7 @@ For Used Keys inventory countdowns, then run [`supabase/used-keys-auto-validity-
 
 ### Demo Keys
 
-After [`supabase/demo-keys-migration.sql`](./supabase/demo-keys-migration.sql), run [`supabase/demo-custom-software-migration.sql`](./supabase/demo-custom-software-migration.sql) in the Supabase SQL Editor. In **Admin → Demo Keys**, choose an existing Software product or select **Custom** to enter a demo-only software name. Add that demo's own download link, key, and optional photo; custom demo-only entries are excluded from the paid Software storefront and use the supplied key artwork when no photo is set.
+After [`supabase/demo-keys-migration.sql`](./supabase/demo-keys-migration.sql), run [`supabase/demo-custom-software-migration.sql`](./supabase/demo-custom-software-migration.sql) in the Supabase SQL Editor. If Admin → Demo Keys reports that `admin_save_custom_demo_key` cannot be found in the schema cache, run this migration there; it creates the RPC and notifies PostgREST to reload its schema cache. In **Admin → Demo Keys**, choose an existing Software product or select **Custom** to enter a demo-only software name. Add that demo's own download link, key, and optional photo; custom demo-only entries are excluded from the paid Software storefront and use the supplied key artwork when no photo is set.
 
 ### Software PNR plans
 

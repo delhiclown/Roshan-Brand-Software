@@ -23,6 +23,14 @@ test('customers can claim a Google Gmail demo and view it with the software down
   assert.match(homepage, /demo_validity_days:item\.validity_days/);
 });
 
+test('demo claim click opens sign-in or resumes the guest demo flow with visible errors', () => {
+  assert.match(homepage, /sessionStorage\.setItem\('pending-demo-product',String\(productId\)\);\s*openAuthPage\('signin','demo'\)/);
+  assert.match(homepage, /if\(intent==='demo'\)\$\('auth-subtitle'\)\.textContent=.*Gmail account to claim this demo/);
+  assert.match(homepage, /const pendingDemoProductId=resumeDemo\?sessionStorage\.getItem\('pending-demo-product'\):''/);
+  assert.match(homepage, /if\(pendingDemoProductId\)\{[\s\S]*?openGuestCheckout\('demo',demo\)/);
+  assert.match(homepage, /void claimDemoKey\(claimButton\.dataset\.claimDemo,claimButton\)\.catch/);
+});
+
 test('rental flow uses exact server amount, UTR verification and admin-only account assignment', () => {
   assert.match(homepage, /id="rental-software-view"/);
   assert.match(homepage, /collectionRpc\('list_available_rental_products'\)/);
@@ -63,6 +71,7 @@ test('custom demo software has its own download link and stays out of the paid s
   assert.match(customDemoMigration, /create or replace function public\.admin_save_demo_key_with_link/);
   assert.match(customDemoMigration, /create or replace function public\.admin_save_custom_demo_key/);
   assert.match(customDemoMigration, /p_image_url text default null/);
+  assert.match(customDemoMigration, /notify pgrst, 'reload schema';/);
   assert.match(adminHtml, /p_image_url:imageUrl/);
   assert.match(customDemoMigration, /set image_url = p_image_url/);
   assert.match(homepage, /const USED_KEY_FALLBACK_IMAGE=['"]\/assets\/demo-key-artwork\.png['"]/);

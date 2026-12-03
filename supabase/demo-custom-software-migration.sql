@@ -104,4 +104,6 @@ revoke all on function public.admin_save_custom_demo_key(text, text, text, integ
 grant execute on function public.admin_save_demo_key_with_link(bigint, text, text, integer) to authenticated;
 grant execute on function public.admin_save_custom_demo_key(text, text, text, integer, text) to authenticated;
 
+notify pgrst, 'reload schema';
+
 commit;

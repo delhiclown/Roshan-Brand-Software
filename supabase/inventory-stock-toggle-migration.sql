@@ -379,6 +379,35 @@ $$;
 revoke all on function public.list_available_rental_products() from public;
 grant execute on function public.list_available_rental_products() to anon, authenticated;
 
+create or replace function public.admin_set_product_stock(
+  p_product_id bigint, p_stock_status text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_in_stock boolean;
+begin
+  if not public.is_store_admin() then raise exception 'Admin access required'; end if;
+  if p_product_id is null or p_stock_status is null
+     or p_stock_status not in ('available', 'out_of_stock') then
+    return jsonb_build_object('ok', false, 'message', 'Choose a valid stock status.');
+  end if;
+  v_in_stock := p_stock_status = 'available';
+  update public.products
+    set in_stock = v_in_stock, stock_status = p_stock_status
+    where id = p_product_id;
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'This product could not be found.');
+  end if;
+  return jsonb_build_object('ok', true, 'in_stock', v_in_stock, 'stock_status', p_stock_status);
+end;
+$$;
+revoke all on function public.admin_set_product_stock(bigint, text) from public, anon;
+grant execute on function public.admin_set_product_stock(bigint, text) to authenticated;
+
 create or replace function private.guard_order_stock_on_utr()
 returns trigger
 language plpgsql

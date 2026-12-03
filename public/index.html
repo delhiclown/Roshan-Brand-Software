@@ -1586,10 +1586,21 @@
 
     function continueAsGuest(){
       const resumeProduct=state.authIntent==='product';
+      const resumeDemo=state.authIntent==='demo';
       const pendingProductId=resumeProduct?sessionStorage.getItem('wallet_pending_product'):'';
       const pendingSoftwarePlan=resumeProduct?sessionStorage.getItem('wallet_pending_software_plan'):'';
+      const pendingDemoProductId=resumeDemo?sessionStorage.getItem('pending-demo-product'):'';
       state.guestMode=true;
       closeAuthPage();
+      if(pendingDemoProductId){
+        const demo=state.demoKeys.find(item=>String(item.product_id)===pendingDemoProductId);
+        if(!demo){
+          showGuestCheckoutError(new Error('This demo key is no longer available.'));
+          return;
+        }
+        openGuestCheckout('demo',demo);
+        return;
+      }
       if(pendingProductId){
         const product=state.products.find(item=>String(item.id)===pendingProductId);
         if(!product||!product.in_stock){
@@ -2022,7 +2033,7 @@
           return;
         }
         sessionStorage.setItem('pending-demo-product',String(productId));
-        signInWithGoogle();
+        openAuthPage('signin','demo');
         return;
       }
       if(button)button.disabled=true;
@@ -3533,6 +3544,7 @@
       setAuthMode(mode);
       if(intent==='product')$('auth-subtitle').textContent='Sign in to continue to checkout. Your selected product will be ready after sign-in.';
       if(intent==='used-key')$('auth-subtitle').textContent='Sign in to continue to checkout for this Used Key.';
+      if(intent==='demo')$('auth-subtitle').textContent='Sign in with Google using a Gmail account to claim this demo, or continue as a guest.';
       $('auth-page').classList.remove('hidden');
       $('auth-page').setAttribute('aria-hidden','false');
       document.body.style.overflow='hidden';
@@ -3550,6 +3562,7 @@
         sessionStorage.removeItem('wallet_pending_product');
         sessionStorage.removeItem('wallet_pending_software_plan');
         sessionStorage.removeItem('pending_used_key');
+        sessionStorage.removeItem('pending-demo-product');
       }
       document.body.style.overflow=state.ordersPanelOpen?'hidden':'';
       state.authMode='signin';
@@ -5424,7 +5437,11 @@
       const target=event.target instanceof Element?event.target:null;
       const claimButton=target?.closest('[data-claim-demo]');
       if(claimButton&&$('demo-keys-grid').contains(claimButton)){
-        claimDemoKey(claimButton.dataset.claimDemo,claimButton);
+        event.preventDefault();
+        void claimDemoKey(claimButton.dataset.claimDemo,claimButton).catch(error=>{
+          console.error('Could not start Demo Key claim:',error);
+          showNotice(error.message||'Could not start Demo Key claim.');
+        });
         return;
       }
       const buyButton=target?.closest('[data-buy-demo-product]');
